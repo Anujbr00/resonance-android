@@ -1,0 +1,45 @@
+package app.resonance.data
+
+import android.content.Context
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Encrypted local storage for the session and pending scrobbles. */
+class SecureStore(context: Context) {
+    private val prefs = EncryptedSharedPreferences.create(
+        context,
+        "resonance_secure",
+        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+
+    fun saveSession(token: String, username: String) {
+        prefs.edit().putString("token", token).putString("username", username).apply()
+    }
+    fun token(): String? = prefs.getString("token", null)
+    fun username(): String? = prefs.getString("username", null)
+    fun clearSession() { prefs.edit().remove("token").remove("username").apply() }
+
+    @Synchronized fun enqueue(artist: String, track: String, album: String?, listenedAt: String, source: String) {
+        val queue = JSONArray(prefs.getString("queue", "[]"))
+        val id = "$source|$artist|$track|$listenedAt"
+        for (i in 0 until queue.length()) if (queue.getJSONObject(i).optString("id") == id) return
+        queue.put(JSONObject().put("id", id).put("artist", artist).put("track", track)
+            .put("album", album ?: JSONObject.NULL).put("listened_at", listenedAt))
+        prefs.edit().putString("queue", queue.toString()).apply()
+    }
+
+    @Synchronized fun pending(): JSONArray = JSONArray(prefs.getString("queue", "[]"))
+    @Synchronized fun remove(id: String) {
+        val old = pending()
+        val next = JSONArray()
+        for (i in 0 until old.length()) {
+            val item = old.getJSONObject(i)
+            if (item.optString("id") != id) next.put(item)
+        }
+        prefs.edit().putString("queue", next.toString()).apply()
+    }
+}
