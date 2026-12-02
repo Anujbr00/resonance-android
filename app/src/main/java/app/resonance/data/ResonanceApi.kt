@@ -79,6 +79,37 @@ class ResonanceApi(
         }
     }
 
+    /** Period recap with totals, top artists/tracks/albums and listening activity. */
+    fun wrapped(token: String, username: String, period: String = "month"): JSONObject {
+        val safePeriod = period.takeIf { it in setOf("day", "week", "month", "year", "all") } ?: "month"
+        return getJson(token, "/api/v1/users/${username.encodePathSegment()}/wrapped?period=$safePeriod")
+    }
+
+    /** Top artists, tracks, albums, or daily activity from the native stats API. */
+    fun userStats(token: String, username: String, kind: String): JSONObject {
+        require(kind in setOf("artists", "tracks", "albums", "activity")) { "Unsupported stats category" }
+        return getJson(token, "/api/v1/users/${username.encodePathSegment()}/stats/$kind")
+    }
+
+    /** Audra v2 track recommendations. */
+    fun recommendations(token: String, username: String, limit: Int = 30, refresh: Boolean = false): JSONObject {
+        val query = "limit=${limit.coerceIn(1, 100)}&refresh=$refresh"
+        return getJson(token, "/api/v1/users/${username.encodePathSegment()}/recommendations?$query")
+    }
+
+    private fun getJson(token: String, path: String): JSONObject {
+        val request = Request.Builder()
+            .url(endpoint(path))
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, problemMessage(body))
+            return JSONObject(body)
+        }
+    }
+
     private fun endpoint(path: String) = baseUrl.trimEnd('/') + path
     private fun String.encodePathSegment(): String =
         URLEncoder.encode(this, Charsets.UTF_8.name()).replace("+", "%20")
