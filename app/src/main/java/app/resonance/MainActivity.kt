@@ -116,7 +116,7 @@ private fun ResonanceApp(
         when (selected) {
             0 -> HomePage(Modifier.padding(padding), onEnableDetection)
             1 -> StatsPage(Modifier.padding(padding), store, username)
-            2 -> HistoryPage(Modifier.padding(padding))
+            2 -> HistoryPage(Modifier.padding(padding), store, username)
             else -> ProfilePage(
                 Modifier.padding(padding), username, onEnableDetection, onOpenWebsite,
                 onLogin = { user, pass, callback ->
@@ -302,12 +302,64 @@ private fun RankedSection(title: String, items: org.json.JSONArray?, key: String
 }
 
 @Composable
-private fun HistoryPage(modifier: Modifier) {
+private fun HistoryPage(modifier: Modifier, store: SecureStore, username: String?) {
+    var listens by remember { mutableStateOf<org.json.JSONArray?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(username) {
+        val token = store.token()
+        if (username == null || token == null) {
+            listens = null
+            return@LaunchedEffect
+        }
+        loading = true
+        error = null
+        val result = withContext(Dispatchers.IO) {
+            runCatching { ResonanceApi().recentListens(token, username, 100) }
+        }
+        result.onSuccess { listens = it.optJSONArray("items") ?: org.json.JSONArray() }
+            .onFailure { error = it.message ?: "Unable to load listening history" }
+        loading = false
+    }
+
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { PageHeader("History", "Every listen, in order.") }
-        item { EmptyState("Your listening history will appear here after your first scrobble.") }
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { PageHeader("History", "Your latest listening activity.") }
+        if (username == null) {
+            item { EmptyState("Connect your Resonance account to see your listening history.") }
+        } else if (loading && listens == null) {
+            item { EmptyState("Loading your listening history…") }
+        } else if (error != null && listens == null) {
+            item { EmptyState(error ?: "Unable to load history") }
+        } else if (listens != null && listens!!.length() == 0) {
+            item { EmptyState("No listens recorded yet. Start playing music with detection enabled.") }
+        } else {
+            items(listens?.length() ?: 0) { index ->
+                val item = listens?.optJSONObject(index)
+                if (item != null) {
+                    val artist = item.optString("artist", "Unknown artist")
+                    val track = item.optString("track", "Unknown track")
+                    val album = item.optString("album")
+                    val date = item.optString("listened_at").substringBefore("T")
+                    Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(14.dp)).padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(46.dp).background(Color(0xFF24372C), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.MusicNote, null, tint = Green)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(track, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(artist, color = Muted, fontSize = 13.sp, maxLines = 1)
+                            if (album.isNotBlank() && album != "null") Text(album, color = Muted, fontSize = 11.sp, maxLines = 1)
+                        }
+                        Text(date, color = Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+        if (error != null && listens != null) item { Text(error ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
     }
 }
 
