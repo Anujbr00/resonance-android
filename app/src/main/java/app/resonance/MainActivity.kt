@@ -39,6 +39,7 @@ import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val Bg = Color(0xFF090D0B)
@@ -181,6 +182,9 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
     var loadingRecommendations by remember { mutableStateOf(false) }
     var recommendationError by remember { mutableStateOf<String?>(null) }
     var artworkUrls by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var nowPlaying by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var nowPlayingArtwork by remember { mutableStateOf<String?>(null) }
+
     var refreshKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(username, refreshKey) {
@@ -249,6 +253,32 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
             }.filter { !it.second.isNullOrBlank() }.associate { it.first to it.second!! }
         }
         artworkUrls = artworkUrls + loaded
+    }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(context) {
+        while (true) {
+            val raw = context.getSharedPreferences(
+                app.resonance.scrobble.MediaSessionListener.NOW_PLAYING_PREFS,
+                android.content.Context.MODE_PRIVATE
+            ).getString("snapshot", null)
+            val parsed = raw?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            val age = parsed?.optLong("updated_at", 0L)?.let { System.currentTimeMillis() - it } ?: Long.MAX_VALUE
+            nowPlaying = parsed?.takeIf { age in 0..8_000L }
+            delay(1_000L)
+        }
+    }
+
+    LaunchedEffect(username, nowPlaying?.optString("artist"), nowPlaying?.optString("track")) {
+        val token = store.token()
+        val current = nowPlaying ?: run { nowPlayingArtwork = null; return@LaunchedEffect }
+        if (token.isNullOrBlank()) { nowPlayingArtwork = null; return@LaunchedEffect }
+        val artist = current.optString("artist")
+        val track = current.optString("track")
+        val album = current.optString("album").takeIf { it.isNotBlank() && it != "null" }
+        nowPlayingArtwork = withContext(Dispatchers.IO) {
+            runCatching { ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
+        }
     }
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -329,15 +359,37 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
         item {
             Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp)).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).background(Color(0xFF24372C), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.MusicNote, null, tint = Green, modifier = Modifier.size(28.dp))
+                if (nowPlayingArtwork != null) {
+                    AsyncImage(model = nowPlayingArtwork, contentDescription = null,
+                        modifier = Modifier.size(54.dp).background(Color(0xFF24372C), RoundedCornerShape(10.dp)),
+                        contentScale = ContentScale.Crop)
+                } else {
+                    Box(Modifier.size(54.dp).background(Color(0xFF24372C), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.MusicNote, null, tint = Green, modifier = Modifier.size(28.dp))
+                    }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Now-playing detection", fontWeight = FontWeight.SemiBold)
-                    Text("Your active track will be shown here", color = Muted, fontSize = 12.sp)
+                    Text(nowPlaying?.optString("track")?.takeIf { !it.isNullOrBlank() } ?: "Nothing playing",
+                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(nowPlaying?.optString("artist")?.takeIf { !it.isNullOrBlank() } ?: "Play music in another app",
+                        color = Muted, fontSize = 12.sp, maxLines = 1)
+                    if (nowPlaying != null) {
+                        val duration = nowPlaying?.optLong("duration_ms", 0L) ?: 0L
+                        val position = nowPlaying?.optLong("position_ms", 0L) ?: 0L
+                        if (duration > 0L) {
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(3.dp),
+                                color = Green,
+                                trackColor = Color(0xFF29342D)
+                            )
+                        }
+                    }
                 }
-                Icon(Icons.Default.GraphicEq, null, tint = Green)
+                Icon(if (nowPlaying?.optBoolean("is_playing", false) == true) Icons.Default.GraphicEq else Icons.Default.Pause,
+                    null, tint = Green)
             }
         }
         item { SectionTitle("RECENT SCROBBLES") }
