@@ -36,6 +36,7 @@ class MediaSessionListener : NotificationListenerService() {
     private var currentAlbum: String? = null
     private var currentDurationMs: Long? = null
     private var currentSource = ""
+    private var lastPlaybackPositionMs = -1L
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) { observe(controller) }
@@ -78,6 +79,7 @@ class MediaSessionListener : NotificationListenerService() {
             accumulatedPlayingMs = 0L
             playingSinceElapsedMs = null
             queued = false
+            lastPlaybackPositionMs = -1L
             firstSeenWallTimeMs = System.currentTimeMillis()
             currentArtist = artist
             currentTitle = title
@@ -87,6 +89,20 @@ class MediaSessionListener : NotificationListenerService() {
             thresholdMs = duration?.let { minOf(TimeUnit.MINUTES.toMillis(4), it / 2) }
                 ?: TimeUnit.MINUTES.toMillis(4)
         }
+
+        // Same metadata can remain active when a player repeats a track.
+        // A playback-position wrap marks a new listen cycle.
+        val position = state.position
+        val previousPosition = lastPlaybackPositionMs
+        val nearTrackEnd = duration != null && previousPosition >= (duration - 8_000L).coerceAtLeast(0L)
+        val wrappedToStart = previousPosition >= 0L && position in 0L..5_000L && nearTrackEnd
+        if (wrappedToStart) {
+            accumulatedPlayingMs = 0L
+            playingSinceElapsedMs = null
+            queued = false
+            firstSeenWallTimeMs = System.currentTimeMillis()
+        }
+        if (position >= 0L) lastPlaybackPositionMs = position
 
         if (state.state == PlaybackState.STATE_PLAYING) {
             if (playingSinceElapsedMs == null && !queued) playingSinceElapsedMs = SystemClock.elapsedRealtime()
