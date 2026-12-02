@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -347,6 +349,7 @@ private fun StatsPage(modifier: Modifier, store: SecureStore, username: String?)
                     MetricCard(recap?.optLong("total_artists", 0L).toString(), "Artists", Modifier.weight(1f))
                 }
             }
+            item { ActivityHeatmap(recap?.optJSONObject("activity")) }
             item { RankedSection("TOP ARTISTS", topArtists, "artist") }
             item { RankedSection("TOP ALBUMS", topAlbums, "album") }
             item { RankedSection("TOP TRACKS", topTracks, "track") }
@@ -365,6 +368,50 @@ private fun StatsPage(modifier: Modifier, store: SecureStore, username: String?)
             }
         }
         if (error != null && recap != null) item { Text(error ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+    }
+}
+
+
+@Composable
+private fun ActivityHeatmap(activity: org.json.JSONObject?) {
+    val weeks = activity?.optJSONArray("weeks")
+    Column(
+        Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("LISTENING ACTIVITY", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+        if (weeks == null || weeks.length() == 0) {
+            Text("Activity data is not available for this period.", color = Muted, fontSize = 12.sp)
+        } else {
+            val maxCount = (0 until weeks.length()).maxOfOrNull { index ->
+                val week = weeks.optJSONArray(index)
+                (0 until (week?.length() ?: 0)).maxOfOrNull { day -> week?.optInt(day, 0) ?: 0 } ?: 0
+            }?.coerceAtLeast(1) ?: 1
+            val dayLabels = listOf("M", "T", "W", "T", "F", "S", "S")
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                dayLabels.forEachIndexed { dayIndex, dayLabel ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(dayLabel, color = Muted, fontSize = 9.sp, modifier = Modifier.width(14.dp))
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            for (weekIndex in 0 until weeks.length()) {
+                                val count = weeks.optJSONArray(weekIndex)?.optInt(dayIndex, 0) ?: 0
+                                val shade = when {
+                                    count <= 0 -> Color(0xFF26312A)
+                                    count.toFloat() / maxCount >= 0.75f -> Color(0xFF20C879)
+                                    count.toFloat() / maxCount >= 0.4f -> Color(0xFF168B55)
+                                    else -> Color(0xFF105D3A)
+                                }
+                                Box(Modifier.size(9.dp).background(shade, RoundedCornerShape(2.dp)))
+                            }
+                        }
+                    }
+                }
+            }
+            Text("Less  ▪ ▪ ▪  More", color = Muted, fontSize = 10.sp)
+        }
     }
 }
 
