@@ -14,6 +14,8 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -42,6 +45,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 private val Bg = Color(0xFF000000)
 private val Surface = Color(0xFF101010)
@@ -68,8 +76,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val store = SecureStore(applicationContext)
         Coil.setImageLoader(ImageLoader.Builder(applicationContext)
-            .memoryCache { MemoryCache.Builder(applicationContext).maxSizePercent(0.20).build() }
-            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("resonance-artwork")).maxSizeBytes(100L * 1024L * 1024L).build() }
+            .memoryCache { MemoryCache.Builder(applicationContext).maxSizePercent(0.25).build() }
+            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("resonance-artwork")).maxSizeBytes(250L * 1024L * 1024L).build() }
+            .crossfade(120)
             .build())
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
@@ -144,8 +153,16 @@ private fun ResonanceApp(
         val artist = current.optString("artist")
         val track = current.optString("track")
         val album = current.optString("album").takeIf { it.isNotBlank() && it != "null" }
-        floatingArtworkUrl = withContext(Dispatchers.IO) {
-            runCatching { ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
+        val artworkKey = "$artist|||$track"
+        floatingArtworkUrl = store.cachedArtworkUrls(username.orEmpty())[artworkKey]
+        if (floatingArtworkUrl == null) {
+            val resolved = withContext(Dispatchers.IO) {
+                runCatching { ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
+            }
+            floatingArtworkUrl = resolved
+            if (resolved != null && !username.isNullOrBlank()) {
+                store.saveArtworkUrls(username, mapOf(artworkKey to resolved))
+            }
         }
     }
     LaunchedEffect(context) {
@@ -180,7 +197,12 @@ private fun ResonanceApp(
 
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-                .background(Color(0xF20D0D0D), RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xD91C2922), Color(0xCC080B09))),
+                    RoundedCornerShape(28.dp)
+                )
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.13f)), RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(28.dp))
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -278,6 +300,12 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
             loadingRecommendations = false
             return@LaunchedEffect
         }
+        store.cachedHistory(username)?.let { cached ->
+            val firstFive = org.json.JSONArray()
+            for (index in 0 until minOf(5, cached.length())) cached.optJSONObject(index)?.let(firstFive::put)
+            recent = firstFive
+        }
+        store.cachedWrapped(username, "day")?.let { today = it }
         val cachedRecommendations = store.cachedRecommendations(username)
         if (cachedRecommendations != null) {
             recommendations = cachedRecommendations.optJSONArray("items") ?: org.json.JSONArray()
@@ -286,15 +314,25 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
         }
         loadingRecommendations = true
         val results = withContext(Dispatchers.IO) {
-            val api = ResonanceApi()
-            Triple(
-                runCatching { api.recentListens(token, username, 5) },
-                runCatching { api.wrapped(token, username, "day") },
-                runCatching { api.recommendations(token, username, 8, refreshKey > 0) }
-            )
+            coroutineScope {
+                val api = ResonanceApi()
+                val recentRequest = async { runCatching { api.recentListens(token, username, 100) } }
+                val wrappedRequest = async { runCatching { api.wrapped(token, username, "day") } }
+                val recommendationsRequest = async { runCatching { api.recommendations(token, username, 8, refreshKey > 0) } }
+                Triple(recentRequest.await(), wrappedRequest.await(), recommendationsRequest.await())
+            }
         }
-        results.first.onSuccess { recent = it.optJSONArray("items") ?: org.json.JSONArray() }
-        results.second.onSuccess { today = it }
+        results.first.onSuccess {
+            val items = it.optJSONArray("items") ?: org.json.JSONArray()
+            store.saveHistory(username, items)
+            val firstFive = org.json.JSONArray()
+            for (index in 0 until minOf(5, items.length())) items.optJSONObject(index)?.let(firstFive::put)
+            recent = firstFive
+        }
+        results.second.onSuccess {
+            today = it
+            store.saveWrapped(username, "day", it)
+        }
         results.third.onSuccess {
             store.saveRecommendations(username, it)
             recommendations = it.optJSONArray("items") ?: org.json.JSONArray()
@@ -329,11 +367,26 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
                 if (artist.isNotBlank() && track.isNotBlank()) add(Triple(artist, track, item.optString("album").takeIf { it.isNotBlank() }))
             }
         }.distinctBy { it.first + "|||" + it.second }
+        val cached = store.cachedArtworkUrls(username)
+        artworkUrls = artworkUrls + cached
+        val missing = targets.filterNot { (artist, track, _) -> cached.containsKey(artist + "|||" + track) }
         val loaded = withContext(Dispatchers.IO) {
-            targets.mapNotNull { (artist, track, album) ->
-                runCatching { (artist + "|||" + track) to ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
-            }.filter { !it.second.isNullOrBlank() }.associate { it.first to it.second!! }
+            val semaphore = Semaphore(4)
+            coroutineScope {
+                missing.map { (artist, track, album) ->
+                    async {
+                        semaphore.withPermit {
+                            val key = artist + "|||" + track
+                            runCatching { key to ResonanceApi().artwork(token, artist, track, album) }
+                                .getOrNull()?.let { (resolvedKey, url) ->
+                                    if (!url.isNullOrBlank()) resolvedKey to url else null
+                                }
+                        }
+                    }
+                }.awaitAll().filterNotNull().toMap()
+            }
         }
+        store.saveArtworkUrls(username, loaded)
         artworkUrls = artworkUrls + loaded
     }
 
@@ -358,13 +411,21 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
         val artist = current.optString("artist")
         val track = current.optString("track")
         val album = current.optString("album").takeIf { it.isNotBlank() && it != "null" }
-        nowPlayingArtwork = withContext(Dispatchers.IO) {
-            runCatching { ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
+        val artworkKey = "$artist|||$track"
+        nowPlayingArtwork = store.cachedArtworkUrls(username.orEmpty())[artworkKey]
+        if (nowPlayingArtwork == null) {
+            val resolved = withContext(Dispatchers.IO) {
+                runCatching { ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
+            }
+            nowPlayingArtwork = resolved
+            if (resolved != null && !username.isNullOrBlank()) {
+                store.saveArtworkUrls(username, mapOf(artworkKey to resolved))
+            }
         }
     }
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 240.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item { PageHeader("Home", "Your music, remembered.") }
         item {
@@ -515,12 +576,16 @@ private fun StatsPage(modifier: Modifier, store: SecureStore, username: String?)
             recap = null
             return@LaunchedEffect
         }
+        recap = store.cachedWrapped(username, period)
         loading = true
         error = null
         val result = withContext(Dispatchers.IO) {
             runCatching { ResonanceApi().wrapped(token, username, period) }
         }
-        result.onSuccess { recap = it }.onFailure {
+        result.onSuccess {
+            recap = it
+            store.saveWrapped(username, period, it)
+        }.onFailure {
             error = it.message ?: "Unable to load your stats"
         }
         loading = false
@@ -533,7 +598,7 @@ private fun StatsPage(modifier: Modifier, store: SecureStore, username: String?)
     val topTracks = recap?.optJSONArray("top_tracks")
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 240.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeader("Stats", "Explore your listening patterns.") }
         item { FilterRow(labels, labels[periods.indexOf(period)]) { selected ->
@@ -672,7 +737,7 @@ private fun HistoryPage(modifier: Modifier, store: SecureStore, username: String
             .onFailure { error = it.message ?: "Unable to refresh listening history" }
         loading = false
     }
-    LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 240.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PageHeader("History", "Your latest listening activity.") }
         if (username == null) item { EmptyState("Connect your Resonance account to see your listening history.") }
         else if (listens == null && loading) item { EmptyState("Loading your listening history…") }
