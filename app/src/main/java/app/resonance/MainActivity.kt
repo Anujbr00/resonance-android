@@ -705,7 +705,7 @@ private fun ProfilePage(
     var error by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeader("Profile", "Your Resonance account.") }
         item {
