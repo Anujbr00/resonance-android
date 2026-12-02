@@ -179,7 +179,7 @@ private fun ResonanceApp(
                     val artwork = floatingNowPlaying?.optString("artwork")?.takeIf { it.isNotBlank() && it != "null" }
                     Box(Modifier.size(42.dp).background(Color(0xFF294634), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
                         if (artwork != null) {
-                            AsyncImage(model = artwork, contentDescription = "Now playing album art",
+                            AsyncImage(model = if (artwork.startsWith("/")) java.io.File(artwork) else artwork, contentDescription = "Now playing album art",
                                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         } else {
                             Icon(Icons.Default.MusicNote, null, tint = Green)
