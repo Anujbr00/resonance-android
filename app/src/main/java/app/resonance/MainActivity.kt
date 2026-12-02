@@ -192,6 +192,12 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
             loadingRecommendations = false
             return@LaunchedEffect
         }
+        val cachedRecommendations = store.cachedRecommendations(username)
+        if (cachedRecommendations != null) {
+            recommendations = cachedRecommendations.optJSONArray("items") ?: org.json.JSONArray()
+            recommendationMeta = listOf(cachedRecommendations.optString("engine"), cachedRecommendations.optString("phase"), cachedRecommendations.optString("source"))
+                .filter { value -> value.isNotBlank() }.joinToString(" · ").ifBlank { "Saved recommendations" }
+        }
         loadingRecommendations = true
         val results = withContext(Dispatchers.IO) {
             val api = ResonanceApi()
@@ -204,12 +210,13 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
         results.first.onSuccess { recent = it.optJSONArray("items") ?: org.json.JSONArray() }
         results.second.onSuccess { today = it }
         results.third.onSuccess {
+            store.saveRecommendations(username, it)
             recommendations = it.optJSONArray("items") ?: org.json.JSONArray()
             recommendationMeta = listOf(it.optString("engine"), it.optString("phase"), it.optString("source"))
                 .filter { value -> value.isNotBlank() }.joinToString(" · ").ifBlank { "Personalized for your listening" }
             recommendationError = null
         }.onFailure {
-            recommendationError = it.message ?: "Unable to load recommendations"
+            if (recommendations == null) recommendationError = it.message ?: "Unable to load recommendations"
         }
         loadingRecommendations = false
     }
