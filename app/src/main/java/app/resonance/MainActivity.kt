@@ -115,7 +115,7 @@ private fun ResonanceApp(
     ) { padding ->
         when (selected) {
             0 -> HomePage(Modifier.padding(padding), onEnableDetection)
-            1 -> StatsPage(Modifier.padding(padding))
+            1 -> StatsPage(Modifier.padding(padding), store, username)
             2 -> HistoryPage(Modifier.padding(padding))
             else -> ProfilePage(
                 Modifier.padding(padding), username, onEnableDetection, onOpenWebsite,
@@ -192,23 +192,112 @@ private fun HomePage(modifier: Modifier, onEnableDetection: () -> Unit) {
 }
 
 @Composable
-private fun StatsPage(modifier: Modifier) {
-    var period by remember { mutableStateOf("MONTH") }
-    var category by remember { mutableStateOf("ALL") }
+private fun StatsPage(modifier: Modifier, store: SecureStore, username: String?) {
+    var period by remember { mutableStateOf("month") }
+    var recap by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(username, period) {
+        val token = store.token()
+        if (username == null || token == null) {
+            recap = null
+            return@LaunchedEffect
+        }
+        loading = true
+        error = null
+        val result = withContext(Dispatchers.IO) {
+            runCatching { ResonanceApi().wrapped(token, username, period) }
+        }
+        result.onSuccess { recap = it }.onFailure {
+            error = it.message ?: "Unable to load your stats"
+        }
+        loading = false
+    }
+
+    val periods = listOf("day", "week", "month", "year", "all")
+    val labels = listOf("DAY", "WEEK", "MONTH", "YEAR", "ALL")
+    val topArtists = recap?.optJSONArray("top_artists")
+    val topAlbums = recap?.optJSONArray("top_albums")
+    val topTracks = recap?.optJSONArray("top_tracks")
+
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeader("Your Stats", "Explore your listening patterns.") }
-        item { FilterRow(listOf("MONTH", "6 MONTHS", "YEAR", "LIFETIME"), period) { period = it } }
-        item { FilterRow(listOf("ALL", "ARTISTS", "TRACKS", "ALBUMS"), category) { category = it } }
-        item { SectionTitle("TOP TRACKS") }
-        item { EmptyState("Your top tracks will appear here.") }
-        item { SectionTitle("TOP ARTISTS") }
-        item { EmptyState("Your most-played artists will appear here.") }
-        item { SectionTitle("TOP ALBUMS") }
-        item { EmptyState("Your top albums will appear here.") }
-        item { SectionTitle("LISTENING ACTIVITY") }
-        item { EmptyState("Your listening charts will appear here.") }
+        item { FilterRow(labels, labels[periods.indexOf(period)]) { selected ->
+            period = periods[labels.indexOf(selected)]
+        } }
+        if (username == null) {
+            item { EmptyState("Connect your Resonance account to see your listening statistics.") }
+        } else if (loading && recap == null) {
+            item { EmptyState("Loading your listening stats…") }
+        } else if (error != null && recap == null) {
+            item { EmptyState(error ?: "Unable to load stats") }
+        } else if (recap != null) {
+            item {
+                SectionTitle("LISTENING OVERVIEW")
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricCard(recap?.optLong("total_plays", 0L).toString(), "Plays", Modifier.weight(1f))
+                    MetricCard(recap?.optLong("minutes", 0L)?.let { "$it min" } ?: "0 min", "Listening", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricCard(recap?.optLong("total_tracks", 0L).toString(), "Tracks", Modifier.weight(1f))
+                    MetricCard(recap?.optLong("total_artists", 0L).toString(), "Artists", Modifier.weight(1f))
+                }
+            }
+            item { RankedSection("TOP ARTISTS", topArtists, "artist") }
+            item { RankedSection("TOP ALBUMS", topAlbums, "album") }
+            item { RankedSection("TOP TRACKS", topTracks, "track") }
+            item {
+                SectionTitle("LISTENING INSIGHTS")
+                Spacer(Modifier.height(8.dp))
+                val days = recap?.optLong("days_active", 0L) ?: 0L
+                val streak = recap?.optLong("streak_days", 0L) ?: 0L
+                val longest = recap?.optLong("longest_streak", 0L) ?: 0L
+                Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("$days active days", fontWeight = FontWeight.SemiBold)
+                    Text("$streak-day current streak · $longest-day longest streak", color = Muted, fontSize = 13.sp)
+                    Text("New artists discovered: ${recap?.optInt("new_artists", 0) ?: 0}", color = Muted, fontSize = 13.sp)
+                }
+            }
+        }
+        if (error != null && recap != null) item { Text(error ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+    }
+}
+
+@Composable
+private fun RankedSection(title: String, items: org.json.JSONArray?, key: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle(title)
+        if (items == null || items.length() == 0) {
+            EmptyState("No listening data for this period yet.")
+        } else {
+            Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp)) {
+                for (index in 0 until minOf(items.length(), 5)) {
+                    val item = items.optJSONObject(index) ?: continue
+                    val name = when (key) {
+                        "artist" -> item.optString("artist")
+                        "album" -> item.optString("album")
+                        else -> item.optString("track")
+                    }
+                    val artist = item.optString("artist")
+                    val plays = item.optLong("plays", 0L)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text((index + 1).toString().padStart(2, '0'), color = Muted, modifier = Modifier.width(30.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(name.ifBlank { "Unknown" }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (key != "artist" && artist.isNotBlank()) Text(artist, color = Muted, fontSize = 12.sp, maxLines = 1)
+                        }
+                        Text("$plays", color = Green, fontSize = 13.sp)
+                    }
+                    if (index < minOf(items.length(), 5) - 1) Divider(color = Color(0xFF26332B))
+                }
+            }
+        }
     }
 }
 
