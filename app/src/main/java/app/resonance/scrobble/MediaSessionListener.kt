@@ -34,6 +34,7 @@ class MediaSessionListener : NotificationListenerService() {
     private var currentArtist = ""
     private var currentTitle = ""
     private var currentAlbum: String? = null
+    private var currentDurationMs: Long? = null
     private var currentSource = ""
 
     private val callback = object : MediaController.Callback() {
@@ -81,6 +82,7 @@ class MediaSessionListener : NotificationListenerService() {
             currentArtist = artist
             currentTitle = title
             currentAlbum = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)
+            currentDurationMs = duration
             currentSource = active.packageName
             thresholdMs = duration?.let { minOf(TimeUnit.MINUTES.toMillis(4), it / 2) }
                 ?: TimeUnit.MINUTES.toMillis(4)
@@ -121,7 +123,7 @@ class MediaSessionListener : NotificationListenerService() {
         val store = SecureStore(applicationContext)
         if (store.token().isNullOrBlank() || store.username().isNullOrBlank()) return@Runnable
         val listenedAt = Instant.ofEpochMilli(firstSeenWallTimeMs).toString()
-        store.enqueue(currentArtist, currentTitle, currentAlbum, listenedAt, currentSource)
+        store.enqueue(currentArtist, currentTitle, currentAlbum, listenedAt, currentSource, currentDurationMs)
         queued = true
         val request = OneTimeWorkRequestBuilder<ScrobbleWorker>()
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
