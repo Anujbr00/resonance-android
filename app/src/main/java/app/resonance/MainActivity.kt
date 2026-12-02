@@ -164,21 +164,19 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
             return@LaunchedEffect
         }
         loadingRecommendations = true
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                val api = ResonanceApi()
-                Triple(
-                    api.recentListens(token, username, 5),
-                    api.wrapped(token, username, "day"),
-                    api.recommendations(token, username, 8, refreshKey > 0)
-                )
-            }
+        val results = withContext(Dispatchers.IO) {
+            val api = ResonanceApi()
+            Triple(
+                runCatching { api.recentListens(token, username, 5) },
+                runCatching { api.wrapped(token, username, "day") },
+                runCatching { api.recommendations(token, username, 8, refreshKey > 0) }
+            )
         }
-        result.onSuccess {
-            recent = it.first.optJSONArray("items") ?: org.json.JSONArray()
-            today = it.second
-            recommendations = it.third.optJSONArray("items") ?: org.json.JSONArray()
-            recommendationMeta = listOf(it.third.optString("engine"), it.third.optString("phase"), it.third.optString("source"))
+        results.first.onSuccess { recent = it.optJSONArray("items") ?: org.json.JSONArray() }
+        results.second.onSuccess { today = it }
+        results.third.onSuccess {
+            recommendations = it.optJSONArray("items") ?: org.json.JSONArray()
+            recommendationMeta = listOf(it.optString("engine"), it.optString("phase"), it.optString("source"))
                 .filter { value -> value.isNotBlank() }.joinToString(" · ").ifBlank { "Personalized for your listening" }
             recommendationError = null
         }.onFailure {
