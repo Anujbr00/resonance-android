@@ -851,7 +851,7 @@ private fun ProfilePage(
     val savedMediaApps = store.selectedMediaPackages()
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 240.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeader("Profile", "Your Resonance account.") }
         item {
