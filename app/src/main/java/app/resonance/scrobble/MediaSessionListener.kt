@@ -14,10 +14,12 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import app.resonance.data.ScrobbleWorker
+import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
 import org.json.JSONObject
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 
 /**
  * Observes Android media sessions exposed by other apps. Does not control playback.
@@ -39,6 +41,11 @@ class MediaSessionListener : NotificationListenerService() {
     private var currentDurationMs: Long? = null
     private var currentSource = ""
     private var lastPlaybackPositionMs = -1L
+    private var currentArtwork = ""
+    private var lastPublishedKey: String? = null
+    private var lastPublishedAtMs = 0L
+    private var remotePresenceActive = false
+    private val presenceExecutor = Executors.newSingleThreadExecutor()
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) { observe(controller) }
@@ -105,6 +112,7 @@ class MediaSessionListener : NotificationListenerService() {
             currentAlbum = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)
             currentDurationMs = duration
             currentSource = active.packageName
+            currentArtwork = resolveArtwork(metadata)
             thresholdMs = duration?.let { minOf(TimeUnit.MINUTES.toMillis(4), it / 2) }
                 ?: TimeUnit.MINUTES.toMillis(4)
         }
@@ -151,6 +159,54 @@ class MediaSessionListener : NotificationListenerService() {
         if (state?.state == PlaybackState.STATE_PLAYING) observe(active)
     }
 
+    private fun resolveArtwork(metadata: MediaMetadata): String {
+        val bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        if (bitmap != null) {
+            return runCatching {
+                val file = java.io.File(cacheDir, "now-playing-artwork.jpg")
+                file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+                file.absolutePath
+            }.getOrDefault("")
+        }
+        return metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+            ?: ""
+    }
+
+    private fun publishPresence(isPlaying: Boolean) {
+        val store = SecureStore(applicationContext)
+        val enabled = store.shareNowPlaying()
+        val token = store.token()
+        val username = store.username()
+        if (!enabled || !isPlaying || token.isNullOrBlank() || username.isNullOrBlank()) {
+            if (remotePresenceActive && !token.isNullOrBlank() && !username.isNullOrBlank()) {
+                val oldArtist = currentArtist
+                val oldTrack = currentTitle
+                val oldAlbum = currentAlbum
+                remotePresenceActive = false
+                presenceExecutor.execute {
+                    runCatching { ResonanceApi().setNowPlaying(token, username, oldArtist, oldTrack, oldAlbum, 1) }
+                }
+            }
+            return
+        }
+        val key = "$username|$currentArtist|$currentTitle"
+        val now = System.currentTimeMillis()
+        if (key == lastPublishedKey && now - lastPublishedAtMs < 60_000L) return
+        lastPublishedKey = key
+        lastPublishedAtMs = now
+        remotePresenceActive = true
+        val artist = currentArtist
+        val track = currentTitle
+        val album = currentAlbum
+        presenceExecutor.execute {
+            runCatching { ResonanceApi().setNowPlaying(token, username, artist, track, album, 180) }
+        }
+    }
+
     private fun writeNowPlaying(
         active: MediaController,
         metadata: MediaMetadata,
@@ -162,15 +218,18 @@ class MediaSessionListener : NotificationListenerService() {
             .put("artist", currentArtist)
             .put("track", currentTitle)
             .put("album", currentAlbum ?: JSONObject.NULL)
+            .put("artwork", currentArtwork)
             .put("duration_ms", currentDurationMs ?: JSONObject.NULL)
             .put("position_ms", position)
             .put("is_playing", isPlaying)
             .put("source", active.packageName)
             .put("updated_at", System.currentTimeMillis())
             .toString()).apply()
+        publishPresence(isPlaying)
     }
 
     private fun clearNowPlaying() {
+        publishPresence(false)
         getSharedPreferences(NOW_PLAYING_PREFS, MODE_PRIVATE).edit().remove("snapshot").apply()
     }
 
