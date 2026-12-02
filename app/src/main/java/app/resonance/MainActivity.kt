@@ -294,10 +294,20 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
                     Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(13.dp)).padding(13.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text((index + 1).toString().padStart(2, '0'), color = Muted, modifier = Modifier.width(28.dp))
+                            val artistName = pick.optString("artist", "Unknown artist")
+                            val trackName = pick.optString("track", "Unknown track")
+                            val artwork = artworkUrls[artistName + "|||" + trackName]
+                            Text((index + 1).toString().padStart(2, '0'), color = Muted, modifier = Modifier.width(24.dp))
+                            if (artwork != null) {
+                                AsyncImage(model = artwork, contentDescription = null, modifier = Modifier.size(48.dp).background(Color(0xFF24372C), RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                            } else {
+                                Box(Modifier.size(48.dp).background(Color(0xFF24372C), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.MusicNote, null, tint = Green)
+                                }
+                            }
                             Column(Modifier.weight(1f)) {
-                                Text(pick.optString("track", "Unknown track"), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(pick.optString("artist", "Unknown artist"), color = Muted, fontSize = 12.sp, maxLines = 1)
+                                Text(trackName, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(artistName, color = Muted, fontSize = 12.sp, maxLines = 1)
                             }
                             Text(String.format(java.util.Locale.US, "%.3f", score), color = Muted, fontSize = 11.sp)
                         }
@@ -334,9 +344,23 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
             items(minOf(recent!!.length(), 5)) { index ->
                 val listen = recent?.optJSONObject(index)
                 if (listen != null) {
-                    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
-                        Text(listen.optString("track", "Unknown track"), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(listen.optString("artist", "Unknown artist"), color = Muted, fontSize = 12.sp, maxLines = 1)
+                    val artistName = listen.optString("artist", "Unknown artist")
+                    val trackName = listen.optString("track", "Unknown track")
+                    val artwork = artworkUrls[artistName + "|||" + trackName]
+                    Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (artwork != null) {
+                            AsyncImage(model = artwork, contentDescription = null, modifier = Modifier.size(46.dp).background(Color(0xFF24372C), RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                        } else {
+                            Box(Modifier.size(46.dp).background(Color(0xFF24372C), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.MusicNote, null, tint = Green)
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(trackName, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(artistName, color = Muted, fontSize = 12.sp, maxLines = 1)
+                        }
                     }
                 }
             }
