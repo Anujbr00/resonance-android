@@ -15,12 +15,14 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import app.resonance.data.ScrobbleWorker
 import app.resonance.data.SecureStore
+import org.json.JSONObject
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
  * Observes Android media sessions exposed by other apps. Does not control playback.
- * Uses accumulated playing time so time spent paused does not count toward the threshold.
+ * Polls estimated media position while playing so repeat-one and single-item queue
+ * loops can be detected even when the player reuses the same metadata/session.
  */
 class MediaSessionListener : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -47,6 +49,7 @@ class MediaSessionListener : NotificationListenerService() {
         super.onListenerConnected()
         refreshSessions()
     }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) { refreshSessions() }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) { refreshSessions() }
 
@@ -54,13 +57,29 @@ class MediaSessionListener : NotificationListenerService() {
         val manager = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
         val component = ComponentName(this, MediaSessionListener::class.java)
         val sessions = try { manager.getActiveSessions(component) } catch (_: SecurityException) { emptyList() }
-        val playing = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-        if (playing?.sessionToken != controller?.sessionToken) {
+        val active = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: sessions.firstOrNull { it.sessionToken == controller?.sessionToken }
+        if (active?.sessionToken != controller?.sessionToken) {
             controller?.unregisterCallback(callback)
-            controller = playing
+            controller = active
             controller?.registerCallback(callback)
-            observe(playing)
+            if (active == null) {
+                handler.removeCallbacks(positionPoll)
+                clearNowPlaying()
+                accumulateAndPause()
+            } else {
+                observe(active)
+            }
+        } else if (active != null) {
+            observe(active)
         }
+    }
+
+    private fun estimatedPosition(state: PlaybackState): Long {
+        val base = state.position.coerceAtLeast(0L)
+        if (state.state != PlaybackState.STATE_PLAYING || state.lastPositionUpdateTime <= 0L) return base
+        val elapsed = (SystemClock.elapsedRealtime() - state.lastPositionUpdateTime).coerceAtLeast(0L)
+        return (base + (elapsed * state.playbackSpeed).toLong()).coerceAtLeast(0L)
     }
 
     private fun observe(active: MediaController?) {
@@ -90,26 +109,69 @@ class MediaSessionListener : NotificationListenerService() {
                 ?: TimeUnit.MINUTES.toMillis(4)
         }
 
-        // Same metadata can remain active when a player repeats a track.
-        // A playback-position wrap marks a new listen cycle.
-        val position = state.position
-        val previousPosition = lastPlaybackPositionMs
-        val nearTrackEnd = duration != null && previousPosition >= (duration - 8_000L).coerceAtLeast(0L)
-        val wrappedToStart = previousPosition >= 0L && position in 0L..5_000L && nearTrackEnd
-        if (wrappedToStart) {
-            accumulatedPlayingMs = 0L
-            playingSinceElapsedMs = null
-            queued = false
-            firstSeenWallTimeMs = System.currentTimeMillis()
-        }
+        val position = estimatedPosition(state)
+        detectPlaybackWrap(position, duration)
         if (position >= 0L) lastPlaybackPositionMs = position
+        writeNowPlaying(active, metadata, position, state.state == PlaybackState.STATE_PLAYING)
 
         if (state.state == PlaybackState.STATE_PLAYING) {
             if (playingSinceElapsedMs == null && !queued) playingSinceElapsedMs = SystemClock.elapsedRealtime()
             scheduleThresholdCheck()
+            schedulePositionPoll()
         } else {
             accumulateAndPause()
+            handler.removeCallbacks(positionPoll)
         }
+    }
+
+    private fun detectPlaybackWrap(position: Long, duration: Long?) {
+        val previous = lastPlaybackPositionMs
+        val nearTrackEnd = duration != null && previous >= (duration - 12_000L).coerceAtLeast(0L)
+        val wrappedToStart = previous >= 0L && position <= 5_000L && nearTrackEnd
+        if (!wrappedToStart) return
+
+        // The same song began another playback cycle. Do not key this cycle by metadata;
+        // listened_at differentiates it in the pending queue.
+        accumulatedPlayingMs = 0L
+        playingSinceElapsedMs = if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING)
+            SystemClock.elapsedRealtime() else null
+        queued = false
+        firstSeenWallTimeMs = System.currentTimeMillis()
+        scheduleThresholdCheck()
+    }
+
+    private fun schedulePositionPoll() {
+        handler.removeCallbacks(positionPoll)
+        handler.postDelayed(positionPoll, 1_000L)
+    }
+
+    private val positionPoll = Runnable {
+        val active = controller ?: return@Runnable
+        val state = active.playbackState
+        if (state?.state == PlaybackState.STATE_PLAYING) observe(active)
+    }
+
+    private fun writeNowPlaying(
+        active: MediaController,
+        metadata: MediaMetadata,
+        position: Long,
+        isPlaying: Boolean
+    ) {
+        val prefs = getSharedPreferences(NOW_PLAYING_PREFS, MODE_PRIVATE)
+        prefs.edit().putString("snapshot", JSONObject()
+            .put("artist", currentArtist)
+            .put("track", currentTitle)
+            .put("album", currentAlbum ?: JSONObject.NULL)
+            .put("duration_ms", currentDurationMs ?: JSONObject.NULL)
+            .put("position_ms", position)
+            .put("is_playing", isPlaying)
+            .put("source", active.packageName)
+            .put("updated_at", System.currentTimeMillis())
+            .toString()).apply()
+    }
+
+    private fun clearNowPlaying() {
+        getSharedPreferences(NOW_PLAYING_PREFS, MODE_PRIVATE).edit().remove("snapshot").apply()
     }
 
     private fun accumulateAndPause() {
@@ -152,5 +214,9 @@ class MediaSessionListener : NotificationListenerService() {
         handler.removeCallbacksAndMessages(null)
         controller?.unregisterCallback(callback)
         super.onDestroy()
+    }
+
+    companion object {
+        const val NOW_PLAYING_PREFS = "resonance_now_playing"
     }
 }
