@@ -180,6 +180,7 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
     var recommendationMeta by remember { mutableStateOf("Audra · personalized for you") }
     var loadingRecommendations by remember { mutableStateOf(false) }
     var recommendationError by remember { mutableStateOf<String?>(null) }
+    var artworkUrls by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var refreshKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(username, refreshKey) {
@@ -213,23 +214,55 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
         loadingRecommendations = false
     }
 
+    LaunchedEffect(username, recommendations, recent) {
+        val token = store.token()
+        if (token.isNullOrBlank() || username == null) {
+            artworkUrls = emptyMap()
+            return@LaunchedEffect
+        }
+        val targets = buildList {
+            val recs = recommendations
+            if (recs != null) for (i in 0 until recs.length()) {
+                val item = recs.optJSONObject(i) ?: continue
+                val artist = item.optString("artist")
+                val track = item.optString("track")
+                if (artist.isNotBlank() && track.isNotBlank()) add(Triple(artist, track, item.optString("album").takeIf { it.isNotBlank() }))
+            }
+            val listens = recent
+            if (listens != null) for (i in 0 until listens.length()) {
+                val item = listens.optJSONObject(i) ?: continue
+                val artist = item.optString("artist")
+                val track = item.optString("track")
+                if (artist.isNotBlank() && track.isNotBlank()) add(Triple(artist, track, item.optString("album").takeIf { it.isNotBlank() }))
+            }
+        }.distinctBy { it.first + "|||" + it.second }
+        val loaded = withContext(Dispatchers.IO) {
+            targets.mapNotNull { (artist, track, album) ->
+                runCatching { (artist + "|||" + track) to ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
+            }.filter { !it.second.isNullOrBlank() }.associate { it.first to it.second!! }
+        }
+        artworkUrls = artworkUrls + loaded
+    }
+
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item { PageHeader("Your listening", "Your music, remembered.") }
-        item {
-            Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(20.dp)).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).background(Green, CircleShape))
-                    Spacer(Modifier.width(8.dp))
-                    Text("SCROBBLING SETUP", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-                Text("Connect your listening", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Text("Allow Resonance to detect music playing in other apps. Eligible listens will be sent to your account.",
-                    color = Muted, fontSize = 13.sp)
-                Button(onClick = onEnableDetection, colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black)) {
-                    Icon(Icons.Default.GraphicEq, null); Spacer(Modifier.width(8.dp)); Text("Enable music detection")
+        if (!detectionEnabled) {
+            item {
+                Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(20.dp)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).background(Green, CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                        Text("SCROBBLING SETUP", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("Connect your listening", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Allow Resonance to detect music playing in other apps. Eligible listens will be sent to your account.",
+                        color = Muted, fontSize = 13.sp)
+                    Button(onClick = onEnableDetection, colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black)) {
+                        Icon(Icons.Default.GraphicEq, null); Spacer(Modifier.width(8.dp)); Text("Enable music detection")
+                    }
                 }
             }
         }
