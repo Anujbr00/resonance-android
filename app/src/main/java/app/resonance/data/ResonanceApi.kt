@@ -97,6 +97,27 @@ class ResonanceApi(
         return getJson(token, "/api/v1/users/${username.encodePathSegment()}/recommendations?$query")
     }
 
+    /** Publishes live playback presence to the account's website/profile. */
+    fun setNowPlaying(
+        token: String, username: String, artist: String, track: String,
+        album: String?, expiresIn: Int = 180
+    ) {
+        val json = JSONObject()
+            .put("artist", artist)
+            .put("track", track)
+            .put("expires_in", expiresIn.coerceIn(1, 86_400))
+        if (!album.isNullOrBlank()) json.put("album", album)
+        val request = Request.Builder()
+            .url(endpoint("/api/v1/users/${username.encodePathSegment()}/nowplaying"))
+            .header("Authorization", "Bearer $token")
+            .post(json.toString().toRequestBody(JSON))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, problemMessage(body))
+        }
+    }
+
     /** Resolves cover art using the same metadata endpoint as the Resonance website. */
     fun artwork(token: String, artist: String, track: String?, album: String?): String? {
         val query = buildList {
