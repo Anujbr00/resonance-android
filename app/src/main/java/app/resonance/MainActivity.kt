@@ -1,6 +1,10 @@
 package app.resonance
 
 import android.content.Intent
+import android.app.Activity
+import android.graphics.drawable.GradientDrawable
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.content.ComponentName
 import android.net.Uri
 import android.os.Bundle
@@ -11,7 +15,9 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.compose.AsyncImage
+import eightbitlab.com.blurview.BlurView
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -195,17 +201,41 @@ private fun ResonanceApp(
             )
         }
 
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-                .background(
-                    Brush.verticalGradient(listOf(Color(0xD91C2922), Color(0xCC080B09))),
-                    RoundedCornerShape(28.dp)
-                )
-                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.13f)), RoundedCornerShape(28.dp))
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            AndroidView(
+                modifier = Modifier.matchParentSize(),
+                factory = { viewContext ->
+                    val blurRoot = (viewContext as? Activity)?.window?.decorView
+                        ?.findViewById<ViewGroup>(android.R.id.content)
+                    BlurView(viewContext).apply {
+                        background = GradientDrawable().apply {
+                            setColor(android.graphics.Color.TRANSPARENT)
+                            cornerRadius = 28f * viewContext.resources.displayMetrics.density
+                        }
+                        outlineProvider = ViewOutlineProvider.BACKGROUND
+                        clipToOutline = true
+                        if (blurRoot != null) {
+                            setupWith(blurRoot)
+                                .setBlurRadius(18f)
+                                .setOverlayColor(android.graphics.Color.argb(112, 10, 15, 12))
+                        } else {
+                            setBackgroundColor(android.graphics.Color.argb(220, 12, 15, 13))
+                        }
+                    }
+                }
+            )
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Color(0x550D0D0D), RoundedCornerShape(28.dp))
+                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)), RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(28.dp))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
             if (floatingNowPlaying != null) {
                 Row(
                     Modifier.fillMaxWidth().background(Color(0xFF1B2820), RoundedCornerShape(18.dp))
@@ -256,6 +286,7 @@ private fun ResonanceApp(
                         }
                     }
                 }
+            }
             }
         }
     }
