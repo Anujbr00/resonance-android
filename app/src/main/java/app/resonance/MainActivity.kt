@@ -107,6 +107,8 @@ class MainActivity : ComponentActivity() {
                     onEnableDetection = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                     onOpenWebsite = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://resonance.env.pm"))) }
                 )
+                    }
+                }
             }
         }
     }
@@ -146,7 +148,7 @@ private fun ResonanceApp(
             1 -> StatsPage(Modifier.fillMaxSize(), store, username)
             2 -> HistoryPage(Modifier.fillMaxSize(), store, username)
             else -> ProfilePage(
-                Modifier.fillMaxSize(), username, onEnableDetection, onOpenWebsite,
+                Modifier.fillMaxSize(), username, store, onEnableDetection, onOpenWebsite,
                 onLogin = { user, pass, callback ->
                     onLogin(user, pass) { result ->
                         result.onSuccess { username = it }
@@ -167,8 +169,14 @@ private fun ResonanceApp(
                         .clickable { selected = 0 }.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(36.dp).background(Color(0xFF294634), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.MusicNote, null, tint = Green)
+                    val artwork = floatingNowPlaying?.optString("artwork")?.takeIf { it.isNotBlank() && it != "null" }
+                    Box(Modifier.size(42.dp).background(Color(0xFF294634), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                        if (artwork != null) {
+                            AsyncImage(model = artwork, contentDescription = "Now playing album art",
+                                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        } else {
+                            Icon(Icons.Default.MusicNote, null, tint = Green)
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
@@ -662,6 +670,7 @@ private fun HistoryPage(modifier: Modifier, store: SecureStore, username: String
 private fun ProfilePage(
     modifier: Modifier,
     username: String?,
+    store: SecureStore,
     onEnableDetection: () -> Unit,
     onOpenWebsite: () -> Unit,
     onLogin: (String, String, (Result<String>) -> Unit) -> Unit,
@@ -672,6 +681,7 @@ private fun ProfilePage(
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var shareNowPlaying by remember(username) { mutableStateOf(store.shareNowPlaying()) }
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
@@ -696,6 +706,24 @@ private fun ProfilePage(
             }
         }
         item { SettingRow("Music detection", "Grant notification access", Icons.Default.GraphicEq, onEnableDetection) }
+        if (username != null) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(15.dp)).padding(15.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Share Now Playing", fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text("Show the track you're listening to on your Resonance profile and website. Off by default.",
+                            color = Muted, fontSize = 12.sp)
+                    }
+                    Switch(checked = shareNowPlaying, onCheckedChange = {
+                        shareNowPlaying = it
+                        store.setShareNowPlaying(it)
+                    })
+                }
+            }
+        }
         item { SettingRow("Import listening history", "Open Resonance website importer", Icons.Default.OpenInBrowser, onOpenWebsite) }
         item { SettingRow("About", "Resonance for Android · 0.1.0", Icons.Default.Info) { } }
     }
