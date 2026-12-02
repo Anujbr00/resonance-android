@@ -167,13 +167,14 @@ private fun ResonanceApp(
         }
 
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                .background(Color(0xF20D0D0D), RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             if (floatingNowPlaying != null) {
                 Row(
-                    Modifier.fillMaxWidth().background(Color(0xFF1B2820), RoundedCornerShape(22.dp))
-                        .clickable { selected = 0 }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().background(Color(0xFF1B2820), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val artwork = floatingNowPlaying?.optString("artwork")?.takeIf { it.isNotBlank() && it != "null" }
@@ -195,20 +196,21 @@ private fun ResonanceApp(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().background(Color(0xF20D0D0D), RoundedCornerShape(28.dp))
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 tabs.forEachIndexed { index, label ->
                     val active = selected == index
                     Column(
-                        Modifier.weight(1f).clickable { selected = index }.padding(vertical = 5.dp),
+                        Modifier.weight(1f).clip(CircleShape)
+                            .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { selected = index }
+                            .padding(vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Box(
-                            Modifier.size(if (active) 44.dp else 40.dp)
+                            Modifier.size(44.dp).clip(CircleShape)
                                 .background(if (active) Green else Color.Transparent, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
