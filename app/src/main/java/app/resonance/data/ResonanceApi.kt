@@ -1,6 +1,7 @@
 package app.resonance.data
 
 import okhttp3.MediaType.Companion.toMediaType
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -10,7 +11,7 @@ import java.net.URLEncoder
 /** Native Resonance REST API client. */
 class ResonanceApi(
     private val baseUrl: String = "https://resonance.env.pm",
-    private val client: OkHttpClient = OkHttpClient()
+    private val client: OkHttpClient = sharedClient
 ) {
     data class Session(val token: String, val username: String, val displayName: String?)
 
@@ -189,5 +190,16 @@ class ResonanceApi(
 
     class ApiException(val statusCode: Int, message: String) : Exception(message)
 
-    companion object { private val JSON = "application/json; charset=utf-8".toMediaType() }
+    companion object {
+        // Reuse the connection pool across API calls so TLS and TCP connections stay warm.
+        private val sharedClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .writeTimeout(9, TimeUnit.SECONDS)
+            .callTimeout(14, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+
+        private val JSON = "application/json; charset=utf-8".toMediaType()
+    }
 }
