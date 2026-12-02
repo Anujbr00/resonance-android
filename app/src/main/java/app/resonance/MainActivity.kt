@@ -115,7 +115,7 @@ private fun ResonanceApp(
         }
     ) { padding ->
         when (selected) {
-            0 -> HomePage(Modifier.padding(padding), onEnableDetection)
+            0 -> HomePage(Modifier.padding(padding), store, username, onEnableDetection)
             1 -> StatsPage(Modifier.padding(padding), store, username)
             2 -> HistoryPage(Modifier.padding(padding), store, username)
             else -> ProfilePage(
@@ -143,7 +143,29 @@ private fun PageHeader(title: String, subtitle: String) {
 }
 
 @Composable
-private fun HomePage(modifier: Modifier, onEnableDetection: () -> Unit) {
+private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, onEnableDetection: () -> Unit) {
+    var recent by remember { mutableStateOf<org.json.JSONArray?>(null) }
+    var today by remember { mutableStateOf<org.json.JSONObject?>(null) }
+
+    LaunchedEffect(username) {
+        val token = store.token()
+        if (username == null || token == null) {
+            recent = null
+            today = null
+            return@LaunchedEffect
+        }
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val api = ResonanceApi()
+                api.recentListens(token, username, 5) to api.wrapped(token, username, "day")
+            }
+        }
+        result.onSuccess {
+            recent = it.first.optJSONArray("items") ?: org.json.JSONArray()
+            today = it.second
+        }
+    }
+
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -173,20 +195,36 @@ private fun HomePage(modifier: Modifier, onEnableDetection: () -> Unit) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Nothing playing yet", fontWeight = FontWeight.SemiBold)
-                    Text("Detected tracks will appear here", color = Muted, fontSize = 12.sp)
+                    Text("Now-playing detection", fontWeight = FontWeight.SemiBold)
+                    Text("Your active track will be shown here", color = Muted, fontSize = 12.sp)
                 }
                 Icon(Icons.Default.GraphicEq, null, tint = Green)
             }
         }
         item { SectionTitle("RECENT SCROBBLES") }
-        item { EmptyState("Your recent scrobbles will appear here after your account is connected.") }
+        if (username == null) {
+            item { EmptyState("Connect your account to see your recent listens.") }
+        } else if (recent == null) {
+            item { EmptyState("Loading recent listens…") }
+        } else if (recent!!.length() == 0) {
+            item { EmptyState("No scrobbles yet. Start listening with detection enabled.") }
+        } else {
+            items(minOf(recent!!.length(), 5)) { index ->
+                val listen = recent?.optJSONObject(index)
+                if (listen != null) {
+                    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                        Text(listen.optString("track", "Unknown track"), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(listen.optString("artist", "Unknown artist"), color = Muted, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
         item { SectionTitle("TODAY") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("0", "Scrobbles", Modifier.weight(1f))
-                MetricCard("0", "Artists", Modifier.weight(1f))
-                MetricCard("0 min", "Listening", Modifier.weight(1f))
+                MetricCard((today?.optLong("total_plays", 0L) ?: 0L).toString(), "Scrobbles", Modifier.weight(1f))
+                MetricCard((today?.optLong("total_artists", 0L) ?: 0L).toString(), "Artists", Modifier.weight(1f))
+                MetricCard("${today?.optLong("minutes", 0L) ?: 0L} min", "Listening", Modifier.weight(1f))
             }
         }
     }
