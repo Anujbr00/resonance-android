@@ -7,7 +7,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.net.URLEncoder
 
-/** Native Resonance API client. Keep request/response schemas aligned with the live API docs. */
+/** Native Resonance REST API client. */
 class ResonanceApi(
     private val baseUrl: String = "https://resonance.env.pm",
     private val client: OkHttpClient = OkHttpClient()
@@ -17,12 +17,12 @@ class ResonanceApi(
     fun login(username: String, password: String): Session {
         val json = JSONObject().put("username", username).put("password", password)
         val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/api/v1/session/login")
-            .post(json.toString().toRequestBody("application/json".toMediaType()))
+            .url(endpoint("/api/v1/session/login"))
+            .post(json.toString().toRequestBody(JSON))
             .build()
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "Resonance login failed (${response.code}): $body" }
+            if (!response.isSuccessful) throw ApiException(response.code, problemMessage(body))
             val obj = JSONObject(body)
             val user = obj.getJSONObject("user")
             return Session(
@@ -33,35 +33,62 @@ class ResonanceApi(
         }
     }
 
-    fun scrobble(token: String, username: String, artist: String, track: String, album: String?, listenedAt: String) {
+    fun logout(token: String, username: String) {
+        val request = Request.Builder()
+            .url(endpoint("/api/v1/session/logout"))
+            .header("Authorization", "Bearer $token")
+            .post("{}".toRequestBody(JSON))
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful && response.code != 401) {
+                throw ApiException(response.code, "Could not revoke session")
+            }
+        }
+    }
+
+    fun scrobble(
+        token: String, username: String, artist: String, track: String,
+        album: String?, listenedAt: String, durationMs: Long? = null
+    ) {
         val json = JSONObject()
             .put("artist", artist)
             .put("track", track)
             .put("listened_at", listenedAt)
         if (!album.isNullOrBlank()) json.put("album", album)
+        if (durationMs != null && durationMs > 0) json.put("duration_ms", durationMs)
         val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/api/v1/users/${username.encodePathSegment()}/listens")
+            .url(endpoint("/api/v1/users/${username.encodePathSegment()}/listens"))
             .header("Authorization", "Bearer $token")
-            .post(json.toString().toRequestBody("application/json".toMediaType()))
+            .post(json.toString().toRequestBody(JSON))
             .build()
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "Scrobble failed (${response.code}): $body" }
+            if (!response.isSuccessful) throw ApiException(response.code, problemMessage(body))
         }
     }
 
-    fun recentListens(token: String, username: String): JSONObject {
+    fun recentListens(token: String, username: String, limit: Int = 30): JSONObject {
         val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/api/v1/users/${username.encodePathSegment()}/listens?limit=30")
+            .url(endpoint("/api/v1/users/${username.encodePathSegment()}/listens?limit=${limit.coerceIn(1, 200)}"))
             .header("Authorization", "Bearer $token")
             .get().build()
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "History request failed (${response.code}): $body" }
+            if (!response.isSuccessful) throw ApiException(response.code, problemMessage(body))
             return JSONObject(body)
         }
     }
 
+    private fun endpoint(path: String) = baseUrl.trimEnd('/') + path
     private fun String.encodePathSegment(): String =
         URLEncoder.encode(this, Charsets.UTF_8.name()).replace("+", "%20")
+
+    private fun problemMessage(body: String): String = runCatching {
+        val json = JSONObject(body)
+        json.optString("detail").ifBlank { json.optString("title") }.ifBlank { body }
+    }.getOrDefault(body).take(240)
+
+    class ApiException(val statusCode: Int, message: String) : Exception(message)
+
+    companion object { private val JSON = "application/json; charset=utf-8".toMediaType() }
 }
