@@ -18,15 +18,21 @@ class ScrobbleWorker(context: Context, params: WorkerParameters) : Worker(contex
         for (i in 0 until queue.length()) {
             val item: JSONObject = queue.getJSONObject(i)
             try {
-                api.scrobble(token, username, item.getString("artist"), item.getString("track"),
+                api.scrobble(
+                    token, username, item.getString("artist"), item.getString("track"),
                     item.optString("album").takeUnless { it.isBlank() || it == "null" },
-                    item.getString("listened_at"))
+                    item.getString("listened_at"),
+                    item.optLong("duration_ms").takeIf { it > 0L }
+                )
                 store.remove(item.getString("id"))
             } catch (_: IOException) {
                 return Result.retry()
-            } catch (e: IllegalStateException) {
-                return if (e.message?.contains("(5") == true || e.message?.contains("(429") == true)
-                    Result.retry() else Result.failure()
+            } catch (e: ResonanceApi.ApiException) {
+                return when {
+                    e.statusCode == 401 || e.statusCode == 403 -> Result.failure()
+                    e.statusCode == 429 || e.statusCode >= 500 -> Result.retry()
+                    else -> Result.failure()
+                }
             }
         }
         return Result.success()
