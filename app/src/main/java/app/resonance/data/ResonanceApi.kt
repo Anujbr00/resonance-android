@@ -97,6 +97,17 @@ class ResonanceApi(
         return getJson(token, "/api/v1/users/${username.encodePathSegment()}/recommendations?$query")
     }
 
+    /** Resolves cover art using the same metadata endpoint as the Resonance website. */
+    fun artwork(token: String, artist: String, track: String?, album: String?): String? {
+        val query = buildList {
+            add("artist=" + artist.encodeQuery())
+            if (!track.isNullOrBlank()) add("track=" + track.encodeQuery())
+            if (!album.isNullOrBlank()) add("album=" + album.encodeQuery())
+        }.joinToString("&")
+        val result = getJson(token, "/api/v1/metadata/artwork?$query")
+        return result.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() }
+    }
+
     private fun getJson(token: String, path: String): JSONObject {
         val request = Request.Builder()
             .url(endpoint(path))
@@ -111,6 +122,7 @@ class ResonanceApi(
     }
 
     private fun endpoint(path: String) = baseUrl.trimEnd('/') + path
+    private fun String.encodeQuery(): String = URLEncoder.encode(this, Charsets.UTF_8.name())
     private fun String.encodePathSegment(): String =
         URLEncoder.encode(this, Charsets.UTF_8.name()).replace("+", "%20")
 
