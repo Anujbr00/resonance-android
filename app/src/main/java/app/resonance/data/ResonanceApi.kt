@@ -118,16 +118,51 @@ class ResonanceApi(
         }
     }
 
-    /** Resolves cover art using the same metadata endpoint as the Resonance website. */
+    /** Resolves cover art from Resonance metadata, then falls back to the public iTunes catalogue. */
     fun artwork(token: String, artist: String, track: String?, album: String?): String? {
         val query = buildList {
             add("artist=" + artist.encodeQuery())
             if (!track.isNullOrBlank()) add("track=" + track.encodeQuery())
             if (!album.isNullOrBlank()) add("album=" + album.encodeQuery())
         }.joinToString("&")
-        val result = getJson(token, "/api/v1/metadata/artwork?$query")
-        return (result.opt("cover") as? String)?.takeIf { it.isNotBlank() && it != "null" }
+        val fromResonance = runCatching {
+            val result = getJson(token, "/api/v1/metadata/artwork?$query")
+            val nested = result.optJSONObject("data") ?: result.optJSONObject("artwork")
+            listOf("cover", "cover_url", "coverUrl", "artwork_url", "artworkUrl", "url", "image")
+                .firstNotNullOfOrNull { key ->
+                    (result.opt(key) as? String)?.takeIf { it.startsWith("http", true) && it != "null" }
+                        ?: (nested?.opt(key) as? String)?.takeIf { it.startsWith("http", true) && it != "null" }
+                }
+        }.getOrNull()
+        if (!fromResonance.isNullOrBlank()) return fromResonance
+        return runCatching {
+            if (track.isNullOrBlank()) return@runCatching null
+            val term = (artist + " " + track).encodeQuery()
+            val request = Request.Builder()
+                .url("https://itunes.apple.com/search?term=$term&entity=song&limit=8")
+                .get().build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val results = JSONObject(response.body?.string().orEmpty()).optJSONArray("results") ?: return@use null
+                val wantedArtist = artist.normalizedForMatch()
+                val wantedTrack = track.normalizedForMatch()
+                var best: String? = null
+                for (i in 0 until results.length()) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val foundArtist = item.optString("artistName").normalizedForMatch()
+                    val foundTrack = item.optString("trackName").normalizedForMatch()
+                    if (foundArtist != wantedArtist || foundTrack != wantedTrack) continue
+                    val image = item.optString("artworkUrl100").takeIf { it.startsWith("http") } ?: continue
+                    best = image.replace(Regex("/\\d+x\\d+bb"), "/600x600bb")
+                    break
+                }
+                best
+            }
+        }.getOrNull()
     }
+
+    private fun String.normalizedForMatch(): String =
+        lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
 
     private fun getJson(token: String, path: String): JSONObject {
         val request = Request.Builder()
