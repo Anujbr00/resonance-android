@@ -39,6 +39,22 @@ class SecureStore(context: Context) {
         return if (savedAt <= 0L) Long.MAX_VALUE else (System.currentTimeMillis() - savedAt).coerceAtLeast(0L)
     }
 
+    /** Last successfully fetched history page, scoped per account. */
+    fun cachedHistory(username: String): JSONArray? =
+        prefs.getString("history_$username", null)?.let { runCatching { JSONArray(it) }.getOrNull() }
+
+    fun saveHistory(username: String, items: JSONArray) {
+        prefs.edit()
+            .putString("history_$username", items.toString())
+            .putLong("history_time_$username", System.currentTimeMillis())
+            .apply()
+    }
+
+    fun historyCacheAgeMs(username: String): Long {
+        val savedAt = prefs.getLong("history_time_$username", 0L)
+        return if (savedAt <= 0L) Long.MAX_VALUE else (System.currentTimeMillis() - savedAt).coerceAtLeast(0L)
+    }
+
     @Synchronized fun enqueue(
         artist: String, track: String, album: String?, listenedAt: String,
         source: String, durationMs: Long? = null
