@@ -626,7 +626,6 @@ private fun RankedSection(title: String, items: org.json.JSONArray?, key: String
 }
 
 @Composable
-@Composable
 private fun HistoryPage(modifier: Modifier, store: SecureStore, username: String?) {
     var listens by remember { mutableStateOf<org.json.JSONArray?>(null) }
     var loading by remember { mutableStateOf(false) }
