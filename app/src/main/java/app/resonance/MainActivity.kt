@@ -166,8 +166,9 @@ private fun ResonanceApp(
                 runCatching { ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
             }
             floatingArtworkUrl = resolved
-            if (resolved != null && !username.isNullOrBlank()) {
-                store.saveArtworkUrls(username, mapOf(artworkKey to resolved))
+            val accountName = username
+            if (resolved != null && !accountName.isNullOrBlank()) {
+                store.saveArtworkUrls(accountName, mapOf(artworkKey to resolved))
             }
         }
     }
