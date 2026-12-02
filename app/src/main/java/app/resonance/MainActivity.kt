@@ -20,9 +20,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import app.resonance.data.ResonanceApi
+import app.resonance.data.SecureStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Bg = Color(0xFF090D0B)
 private val Surface = Color(0xFF151C18)
@@ -32,12 +39,40 @@ private val Muted = Color(0xFF9BAAA1)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val store = SecureStore(applicationContext)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Bg, surface = Surface, primary = Green,
                 onBackground = Color.White, onSurface = Color.White
             )) {
                 ResonanceApp(
+                    store = store,
+                    onLogin = { username, password, onResult ->
+                        lifecycleScope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { ResonanceApi().login(username, password) }
+                            }
+                            result.onSuccess {
+                                store.saveSession(it.token, it.username)
+                                onResult(Result.success(it.username))
+                            }.onFailure {
+                                onResult(Result.failure(Exception(it.message?.take(180) ?: "Login failed")))
+                            }
+                        }
+                    },
+                    onLogout = { onResult ->
+                        lifecycleScope.launch {
+                            val token = store.token()
+                            val username = store.username()
+                            if (token != null && username != null) {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { ResonanceApi().logout(token, username) }
+                                }
+                            }
+                            store.clearSession()
+                            onResult()
+                        }
+                    },
                     onEnableDetection = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                     onOpenWebsite = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://resonance.env.pm"))) }
                 )
@@ -47,8 +82,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ResonanceApp(onEnableDetection: () -> Unit, onOpenWebsite: () -> Unit) {
+private fun ResonanceApp(
+    store: SecureStore,
+    onLogin: (String, String, (Result<String>) -> Unit) -> Unit,
+    onLogout: (() -> Unit) -> Unit,
+    onEnableDetection: () -> Unit,
+    onOpenWebsite: () -> Unit
+) {
     var selected by remember { mutableIntStateOf(0) }
+    var username by remember { mutableStateOf(store.username()) }
     val tabs = listOf("Home", "Stats", "History", "Profile")
     val icons = listOf(Icons.Default.Home, Icons.Default.BarChart, Icons.Default.History, Icons.Default.Person)
     Scaffold(
@@ -75,7 +117,18 @@ private fun ResonanceApp(onEnableDetection: () -> Unit, onOpenWebsite: () -> Uni
             0 -> HomePage(Modifier.padding(padding), onEnableDetection)
             1 -> StatsPage(Modifier.padding(padding))
             2 -> HistoryPage(Modifier.padding(padding))
-            else -> ProfilePage(Modifier.padding(padding), onEnableDetection, onOpenWebsite)
+            else -> ProfilePage(
+                Modifier.padding(padding), username, onEnableDetection, onOpenWebsite,
+                onLogin = { user, pass, callback ->
+                    onLogin(user, pass) { result ->
+                        result.onSuccess { username = it }
+                        callback(result)
+                    }
+                },
+                onLogout = {
+                    onLogout { username = null }
+                }
+            )
         }
     }
 }
@@ -165,17 +218,25 @@ private fun HistoryPage(modifier: Modifier) {
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeader("History", "Every listen, in order.") }
-        item {
-            OutlinedTextField(value = "", onValueChange = {}, enabled = false,
-                modifier = Modifier.fillMaxWidth(), placeholder = { Text("Search tracks and artists") },
-                leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(14.dp))
-        }
         item { EmptyState("Your listening history will appear here after your first scrobble.") }
     }
 }
 
 @Composable
-private fun ProfilePage(modifier: Modifier, onEnableDetection: () -> Unit, onOpenWebsite: () -> Unit) {
+private fun ProfilePage(
+    modifier: Modifier,
+    username: String?,
+    onEnableDetection: () -> Unit,
+    onOpenWebsite: () -> Unit,
+    onLogin: (String, String, (Result<String>) -> Unit) -> Unit,
+    onLogout: () -> Unit
+) {
+    var showLogin by remember { mutableStateOf(false) }
+    var loginName by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -186,14 +247,49 @@ private fun ProfilePage(modifier: Modifier, onEnableDetection: () -> Unit, onOpe
                 Box(Modifier.size(68.dp).background(Color(0xFF1B3B2A), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Person, null, tint = Green, modifier = Modifier.size(34.dp))
                 }
-                Text("Not connected", fontWeight = FontWeight.SemiBold)
-                Text("Account login is coming next", color = Muted, fontSize = 13.sp)
+                Text(username ?: "Not connected", fontWeight = FontWeight.SemiBold)
+                Text(if (username == null) "Connect your Resonance account" else "Connected to Resonance",
+                    color = Muted, fontSize = 13.sp)
+                if (username == null) {
+                    Button(onClick = { showLogin = true }, colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black)) {
+                        Text("Connect account")
+                    }
+                } else {
+                    OutlinedButton(onClick = onLogout) { Text("Sign out") }
+                }
             }
         }
-        item { SettingRow("Account", "Connect your Resonance account", Icons.Default.AccountCircle) { } }
         item { SettingRow("Music detection", "Grant notification access", Icons.Default.GraphicEq, onEnableDetection) }
         item { SettingRow("Import listening history", "Open Resonance website importer", Icons.Default.OpenInBrowser, onOpenWebsite) }
         item { SettingRow("About", "Resonance for Android · 0.1.0", Icons.Default.Info) { } }
+    }
+
+    if (showLogin) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showLogin = false },
+            title = { Text("Connect to Resonance") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Sign in with your existing Resonance account.", color = Muted, fontSize = 13.sp)
+                    OutlinedTextField(value = loginName, onValueChange = { loginName = it }, label = { Text("Username") }, singleLine = true)
+                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") },
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && loginName.isNotBlank() && password.isNotBlank(), onClick = {
+                    busy = true
+                    error = null
+                    onLogin(loginName.trim(), password) { result ->
+                        busy = false
+                        result.onSuccess { showLogin = false; password = "" }
+                            .onFailure { error = it.message ?: "Unable to sign in" }
+                    }
+                }) { Text(if (busy) "Connecting…" else "Sign in") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { showLogin = false }) { Text("Cancel") } }
+        )
     }
 }
 
