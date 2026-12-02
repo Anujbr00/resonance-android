@@ -23,12 +23,21 @@ class SecureStore(context: Context) {
     fun username(): String? = prefs.getString("username", null)
     fun clearSession() { prefs.edit().remove("token").remove("username").apply() }
 
-    @Synchronized fun enqueue(artist: String, track: String, album: String?, listenedAt: String, source: String) {
+    @Synchronized fun enqueue(
+        artist: String, track: String, album: String?, listenedAt: String,
+        source: String, durationMs: Long? = null
+    ) {
         val queue = JSONArray(prefs.getString("queue", "[]"))
         val id = "$source|$artist|$track|$listenedAt"
         for (i in 0 until queue.length()) if (queue.getJSONObject(i).optString("id") == id) return
-        queue.put(JSONObject().put("id", id).put("artist", artist).put("track", track)
-            .put("album", album ?: JSONObject.NULL).put("listened_at", listenedAt))
+        val item = JSONObject()
+            .put("id", id)
+            .put("artist", artist)
+            .put("track", track)
+            .put("album", album ?: JSONObject.NULL)
+            .put("listened_at", listenedAt)
+        if (durationMs != null && durationMs > 0L) item.put("duration_ms", durationMs)
+        queue.put(item)
         prefs.edit().putString("queue", queue.toString()).apply()
     }
 
