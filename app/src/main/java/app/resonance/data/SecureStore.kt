@@ -23,6 +23,22 @@ class SecureStore(context: Context) {
     fun username(): String? = prefs.getString("username", null)
     fun clearSession() { prefs.edit().remove("token").remove("username").apply() }
 
+    /** Cached recommendation snapshot; shown immediately while the network refreshes. */
+    fun cachedRecommendations(username: String): JSONObject? =
+        prefs.getString("recommendations_$username", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    fun saveRecommendations(username: String, value: JSONObject) {
+        prefs.edit()
+            .putString("recommendations_$username", value.toString())
+            .putLong("recommendations_time_$username", System.currentTimeMillis())
+            .apply()
+    }
+
+    fun recommendationsCacheAgeMs(username: String): Long {
+        val savedAt = prefs.getLong("recommendations_time_$username", 0L)
+        return if (savedAt <= 0L) Long.MAX_VALUE else (System.currentTimeMillis() - savedAt).coerceAtLeast(0L)
+    }
+
     @Synchronized fun enqueue(
         artist: String, track: String, album: String?, listenedAt: String,
         source: String, durationMs: Long? = null
