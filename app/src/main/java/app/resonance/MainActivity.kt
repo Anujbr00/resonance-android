@@ -146,24 +146,43 @@ private fun PageHeader(title: String, subtitle: String) {
 private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, onEnableDetection: () -> Unit) {
     var recent by remember { mutableStateOf<org.json.JSONArray?>(null) }
     var today by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var recommendations by remember { mutableStateOf<org.json.JSONArray?>(null) }
+    var recommendationMeta by remember { mutableStateOf("Audra · personalized for you") }
+    var loadingRecommendations by remember { mutableStateOf(false) }
+    var recommendationError by remember { mutableStateOf<String?>(null) }
+    var refreshKey by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(username) {
+    LaunchedEffect(username, refreshKey) {
         val token = store.token()
         if (username == null || token == null) {
             recent = null
             today = null
+            recommendations = null
+            loadingRecommendations = false
             return@LaunchedEffect
         }
+        loadingRecommendations = true
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val api = ResonanceApi()
-                api.recentListens(token, username, 5) to api.wrapped(token, username, "day")
+                Triple(
+                    api.recentListens(token, username, 5),
+                    api.wrapped(token, username, "day"),
+                    api.recommendations(token, username, 8, refreshKey > 0)
+                )
             }
         }
         result.onSuccess {
             recent = it.first.optJSONArray("items") ?: org.json.JSONArray()
             today = it.second
+            recommendations = it.third.optJSONArray("items") ?: org.json.JSONArray()
+            recommendationMeta = listOf(it.third.optString("engine"), it.third.optString("phase"), it.third.optString("source"))
+                .filter { value -> value.isNotBlank() }.joinToString(" · ").ifBlank { "Personalized for your listening" }
+            recommendationError = null
+        }.onFailure {
+            recommendationError = it.message ?: "Unable to load recommendations"
         }
+        loadingRecommendations = false
     }
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -183,6 +202,48 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
                     color = Muted, fontSize = 13.sp)
                 Button(onClick = onEnableDetection, colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black)) {
                     Icon(Icons.Default.GraphicEq, null); Spacer(Modifier.width(8.dp)); Text("Enable music detection")
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    SectionTitle("FOR YOU")
+                    Text("Recommendations", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(recommendationMeta, color = Muted, fontSize = 11.sp)
+                }
+                TextButton(enabled = username != null && !loadingRecommendations, onClick = { refreshKey++ }) {
+                    Icon(Icons.Default.Refresh, null)
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (loadingRecommendations) "Refreshing" else "Refresh")
+                }
+            }
+        }
+        if (username == null) {
+            item { EmptyState("Connect your account to get personal track recommendations.") }
+        } else if (recommendations == null) {
+            item { EmptyState(recommendationError ?: "Loading recommendations…") }
+        } else if (recommendations!!.length() == 0) {
+            item { EmptyState("Your recommendations will appear after Resonance has enough listening data.") }
+        } else {
+            items(minOf(recommendations!!.length(), 8)) { index ->
+                val pick = recommendations?.optJSONObject(index)
+                if (pick != null) {
+                    val score = pick.optDouble("score", 0.0).coerceIn(0.0, 1.0)
+                    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(13.dp)).padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text((index + 1).toString().padStart(2, '0'), color = Muted, modifier = Modifier.width(28.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(pick.optString("track", "Unknown track"), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(pick.optString("artist", "Unknown artist"), color = Muted, fontSize = 12.sp, maxLines = 1)
+                            }
+                            Text(String.format(java.util.Locale.US, "%.3f", score), color = Muted, fontSize = 11.sp)
+                        }
+                        Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFF29342D), RoundedCornerShape(4.dp))) {
+                            Box(Modifier.fillMaxWidth(score.toFloat()).height(4.dp).background(Green, RoundedCornerShape(4.dp)))
+                        }
+                    }
                 }
             }
         }
@@ -229,7 +290,6 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
         }
     }
 }
-
 @Composable
 private fun StatsPage(modifier: Modifier, store: SecureStore, username: String?) {
     var period by remember { mutableStateOf("month") }
