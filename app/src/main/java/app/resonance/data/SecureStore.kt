@@ -34,6 +34,27 @@ class SecureStore(context: Context) {
         prefs.edit().putBoolean("share_now_playing_$user", enabled).apply()
     }
 
+    /** Null means the user has not configured a source filter yet (allow all apps). */
+    fun selectedMediaPackages(): Set<String>? {
+        if (!prefs.getBoolean("media_sources_configured", false)) return null
+        return prefs.getStringSet("selected_media_packages", emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun setSelectedMediaPackages(packages: Set<String>) {
+        prefs.edit()
+            .putStringSet("selected_media_packages", packages.toSet())
+            .putBoolean("media_sources_configured", true)
+            .apply()
+    }
+
+    fun resetMediaPackages() {
+        prefs.edit().remove("selected_media_packages")
+            .putBoolean("media_sources_configured", false).apply()
+    }
+
+    fun isMediaSourceAllowed(packageName: String): Boolean =
+        selectedMediaPackages()?.contains(packageName) ?: true
+
     /** Cached recommendation snapshot; shown immediately while the network refreshes. */
     fun cachedRecommendations(username: String): JSONObject? =
         prefs.getString("recommendations_$username", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
