@@ -707,13 +707,45 @@ private fun ProfilePage(
     var error by remember { mutableStateOf<String?>(null) }
     var shareNowPlaying by remember(username) { mutableStateOf(store.shareNowPlaying()) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
+    // Discover apps that advertise media playback/file handling, not every launcher app.
+    // This keeps unrelated apps (weather, file managers, etc.) out of the source picker.
     val launchableApps = remember(appContext) {
-        val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        appContext.packageManager.queryIntentActivities(launchIntent, 0)
-            .mapNotNull { info ->
-                val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
-                if (packageName == appContext.packageName) return@mapNotNull null
-                packageName to info.loadLabel(appContext.packageManager).toString()
+        val pm = appContext.packageManager
+        val mediaPackages = linkedSetOf<String>()
+
+        val mediaIntents = listOf(
+            Intent(Intent.ACTION_VIEW).setType("audio/*"),
+            Intent(Intent.ACTION_GET_CONTENT).setType("audio/*"),
+            Intent(Intent.ACTION_VIEW).setType("video/*"),
+            Intent(Intent.ACTION_GET_CONTENT).setType("video/*"),
+            Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_MUSIC")
+        )
+        mediaIntents.forEach { intent ->
+            pm.queryIntentActivities(intent, 0).forEach { info ->
+                info.activityInfo?.packageName?.let { mediaPackages.add(it) }
+            }
+        }
+
+        // Many streaming apps expose playback through a media browser/session service
+        // rather than an audio-file picker activity.
+        listOf(
+            "android.media.browse.MediaBrowserService",
+            "androidx.media3.session.MediaLibraryService",
+            "androidx.media3.session.MediaSessionService"
+        ).forEach { action ->
+            pm.queryIntentServices(Intent(action), 0).forEach { info ->
+                info.serviceInfo?.packageName?.let { mediaPackages.add(it) }
+            }
+        }
+
+        mediaPackages
+            .filter { it != appContext.packageName }
+            .mapNotNull { packageName ->
+                try {
+                    packageName to pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+                } catch (_: Exception) {
+                    null
+                }
             }
             .distinctBy { it.first }
             .sortedBy { it.second.lowercase() }
@@ -784,7 +816,7 @@ private fun ProfilePage(
             title = { Text("Scrobble from apps") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose which installed apps Resonance should listen to. Apps not selected here will be ignored.",
+                    Text("Only apps that advertise audio/video playback or a media session are listed. Apps not selected here will be ignored.",
                         color = Muted, fontSize = 12.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Select all", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
