@@ -105,7 +105,7 @@ class ResonanceApi(
             if (!album.isNullOrBlank()) add("album=" + album.encodeQuery())
         }.joinToString("&")
         val result = getJson(token, "/api/v1/metadata/artwork?$query")
-        return result.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() }
+        return (result.opt("cover") as? String)?.takeIf { it.isNotBlank() && it != "null" }
     }
 
     private fun getJson(token: String, path: String): JSONObject {
