@@ -42,10 +42,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val Bg = Color(0xFF090D0B)
-private val Surface = Color(0xFF151C18)
+private val Bg = Color(0xFF000000)
+private val Surface = Color(0xFF101010)
 private val Green = Color(0xFF20C879)
-private val Muted = Color(0xFF9BAAA1)
+private val Muted = Color(0xFF929292)
 
 class MainActivity : ComponentActivity() {
     private var detectionAccessGranted by mutableStateOf(false)
@@ -180,7 +180,7 @@ private fun ResonanceApp(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().background(Color(0xF21A211C), RoundedCornerShape(28.dp))
+                Modifier.fillMaxWidth().background(Color(0xF20D0D0D), RoundedCornerShape(28.dp))
                     .padding(horizontal = 8.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
@@ -193,16 +193,14 @@ private fun ResonanceApp(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Box(
-                            Modifier.size(if (active) 36.dp else 32.dp)
+                            Modifier.size(if (active) 44.dp else 40.dp)
                                 .background(if (active) Green else Color.Transparent, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(icons[index], contentDescription = label,
                                 tint = if (active) Color(0xFF06140C) else Muted,
-                                modifier = Modifier.size(19.dp))
+                                modifier = Modifier.size(26.dp))
                         }
-                        Text(label, color = if (active) Green else Muted, fontSize = 9.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
             }
@@ -628,67 +626,39 @@ private fun RankedSection(title: String, items: org.json.JSONArray?, key: String
 }
 
 @Composable
+@Composable
 private fun HistoryPage(modifier: Modifier, store: SecureStore, username: String?) {
     var listens by remember { mutableStateOf<org.json.JSONArray?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-
     LaunchedEffect(username) {
-        val token = store.token()
-        if (username == null || token == null) {
-            listens = null
-            return@LaunchedEffect
-        }
-        loading = true
-        error = null
-        val result = withContext(Dispatchers.IO) {
-            runCatching { ResonanceApi().recentListens(token, username, 100) }
-        }
-        result.onSuccess { listens = it.optJSONArray("items") ?: org.json.JSONArray() }
-            .onFailure { error = it.message ?: "Unable to load listening history" }
+        if (username == null) { listens = null; return@LaunchedEffect }
+        store.cachedHistory(username)?.let { listens = it }
+        val token = store.token() ?: return@LaunchedEffect
+        loading = true; error = null
+        val result = withContext(Dispatchers.IO) { runCatching { ResonanceApi().recentListens(token, username, 100) } }
+        result.onSuccess { val latest = it.optJSONArray("items") ?: org.json.JSONArray(); store.saveHistory(username, latest); listens = latest }
+            .onFailure { error = it.message ?: "Unable to refresh listening history" }
         loading = false
     }
-
-    LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PageHeader("History", "Your latest listening activity.") }
-        if (username == null) {
-            item { EmptyState("Connect your Resonance account to see your listening history.") }
-        } else if (loading && listens == null) {
-            item { EmptyState("Loading your listening history…") }
-        } else if (error != null && listens == null) {
-            item { EmptyState(error ?: "Unable to load history") }
-        } else if (listens != null && listens!!.length() == 0) {
-            item { EmptyState("No listens recorded yet. Start playing music with detection enabled.") }
-        } else {
-            items(listens?.length() ?: 0) { index ->
-                val item = listens?.optJSONObject(index)
-                if (item != null) {
-                    val artist = item.optString("artist", "Unknown artist")
-                    val track = item.optString("track", "Unknown track")
-                    val album = item.optString("album")
-                    val date = item.optString("listened_at").substringBefore("T")
-                    Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(14.dp)).padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(46.dp).background(Color(0xFF24372C), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.MusicNote, null, tint = Green)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(track, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(artist, color = Muted, fontSize = 13.sp, maxLines = 1)
-                            if (album.isNotBlank() && album != "null") Text(album, color = Muted, fontSize = 11.sp, maxLines = 1)
-                        }
-                        Text(date, color = Muted, fontSize = 10.sp)
-                    }
-                }
-            }
-        }
-        if (error != null && listens != null) item { Text(error ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        if (username == null) item { EmptyState("Connect your Resonance account to see your listening history.") }
+        else if (listens == null && loading) item { EmptyState("Loading your listening history…") }
+        else if (error != null && listens == null) item { EmptyState(error ?: "Unable to load history") }
+        else if (listens != null && listens!!.length() == 0) item { EmptyState("No listens recorded yet. Start playing music with detection enabled.") }
+        else { items(listens?.length() ?: 0) { index -> val item = listens?.optJSONObject(index); if (item != null) {
+            val artist = item.optString("artist", "Unknown artist"); val track = item.optString("track", "Unknown track"); val album = item.optString("album"); val date = item.optString("listened_at").substringBefore("T")
+            Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(14.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(46.dp).background(Color(0xFF292929), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Default.MusicNote, null, tint = Green) }
+                Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(track, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1); Text(artist, color = Muted, fontSize = 13.sp, maxLines = 1)
+                    if (album.isNotBlank() && album != "null") Text(album, color = Muted, fontSize = 11.sp) }
+                Text(date, color = Muted, fontSize = 10.sp) }
+        } } }
+        if (error != null && listens != null) item { Text("Couldn't refresh. Showing saved history.", color = Muted, fontSize = 12.sp) }
     }
 }
-
 @Composable
 private fun ProfilePage(
     modifier: Modifier,
@@ -718,7 +688,7 @@ private fun ProfilePage(
                 Text(if (username == null) "Connect your Resonance account" else "Connected to Resonance",
                     color = Muted, fontSize = 13.sp)
                 if (username == null) {
-                    Button(onClick = { showLogin = true }, colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black)) {
+                    Button(onClick = { showLogin = true }, colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.White)) {
                         Text("Connect account")
                     }
                 } else {
