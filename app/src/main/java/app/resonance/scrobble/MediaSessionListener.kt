@@ -64,8 +64,10 @@ class MediaSessionListener : NotificationListenerService() {
         val manager = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
         val component = ComponentName(this, MediaSessionListener::class.java)
         val sessions = try { manager.getActiveSessions(component) } catch (_: SecurityException) { emptyList() }
-        val active = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-            ?: sessions.firstOrNull { it.sessionToken == controller?.sessionToken }
+        val store = SecureStore(applicationContext)
+        val allowedSessions = sessions.filter { store.isMediaSourceAllowed(it.packageName) }
+        val active = allowedSessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: allowedSessions.firstOrNull { it.sessionToken == controller?.sessionToken }
         if (active?.sessionToken != controller?.sessionToken) {
             controller?.unregisterCallback(callback)
             controller = active
