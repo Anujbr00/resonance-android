@@ -338,22 +338,16 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
         contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item { PageHeader("Home", "Your music, remembered.") }
-        if (!detectionEnabled) {
-            item {
-                Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(20.dp)).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(9.dp).background(Green, CircleShape))
-                        Spacer(Modifier.width(8.dp))
-                        Text("SCROBBLING SETUP", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Text("Connect your listening", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Allow Resonance to detect music playing in other apps. Eligible listens will be sent to your account.",
-                        color = Muted, fontSize = 13.sp)
-                    Button(onClick = onEnableDetection, colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black)) {
-                        Icon(Icons.Default.GraphicEq, null); Spacer(Modifier.width(8.dp)); Text("Enable music detection")
-                    }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("LAST SCROBBLES")
+                    Spacer(Modifier.weight(1f))
+                    Text("Your recent listening", color = Muted, fontSize = 11.sp)
                 }
+                if (recent == null) EmptyState("Your latest scrobbles will appear here.")
+                else if (recent!!.length() == 0) EmptyState("No scrobbles yet. Start listening with detection enabled.")
+                else RecentScrobbleOrbit(recent!!, artworkUrls)
             }
         }
         item {
@@ -408,75 +402,6 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
                 }
             }
         }
-        item { SectionTitle("NOW PLAYING") }
-        item {
-            Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp)).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (nowPlayingArtwork != null) {
-                    AsyncImage(model = nowPlayingArtwork, contentDescription = null,
-                        modifier = Modifier.size(54.dp).background(Color(0xFF24372C), RoundedCornerShape(10.dp)),
-                        contentScale = ContentScale.Crop)
-                } else {
-                    Box(Modifier.size(54.dp).background(Color(0xFF24372C), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.MusicNote, null, tint = Green, modifier = Modifier.size(28.dp))
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(nowPlaying?.optString("track")?.takeIf { !it.isNullOrBlank() } ?: "Nothing playing",
-                        fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(nowPlaying?.optString("artist")?.takeIf { !it.isNullOrBlank() } ?: "Play music in another app",
-                        color = Muted, fontSize = 12.sp, maxLines = 1)
-                    if (nowPlaying != null) {
-                        val duration = nowPlaying?.optLong("duration_ms", 0L) ?: 0L
-                        val position = nowPlaying?.optLong("position_ms", 0L) ?: 0L
-                        if (duration > 0L) {
-                            Spacer(Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(3.dp),
-                                color = Green,
-                                trackColor = Color(0xFF29342D)
-                            )
-                        }
-                    }
-                }
-                Icon(if (nowPlaying?.optBoolean("is_playing", false) == true) Icons.Default.GraphicEq else Icons.Default.Pause,
-                    null, tint = Green)
-            }
-        }
-        item { SectionTitle("RECENT SCROBBLES") }
-        if (username == null) {
-            item { EmptyState("Connect your account to see your recent listens.") }
-        } else if (recent == null) {
-            item { EmptyState("Loading recent listens…") }
-        } else if (recent!!.length() == 0) {
-            item { EmptyState("No scrobbles yet. Start listening with detection enabled.") }
-        } else {
-            items(minOf(recent!!.length(), 5)) { index ->
-                val listen = recent?.optJSONObject(index)
-                if (listen != null) {
-                    val artistName = listen.optString("artist", "Unknown artist")
-                    val trackName = listen.optString("track", "Unknown track")
-                    val artwork = artworkUrls[artistName + "|||" + trackName]
-                    Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (artwork != null) {
-                            AsyncImage(model = artwork, contentDescription = null, modifier = Modifier.size(46.dp).background(Color(0xFF24372C), RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                        } else {
-                            Box(Modifier.size(46.dp).background(Color(0xFF24372C), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.MusicNote, null, tint = Green)
-                            }
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(trackName, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(artistName, color = Muted, fontSize = 12.sp, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
         item { SectionTitle("TODAY") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -487,6 +412,66 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
         }
     }
 }
+@Composable
+private fun RecentScrobbleOrbit(recent: org.json.JSONArray, artworkUrls: Map<String, String>) {
+    val count = minOf(recent.length(), 5)
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        val first = recent.optJSONObject(0)
+        if (first != null) {
+            val track = first.optString("track", "Unknown track")
+            val artist = first.optString("artist", "Unknown artist")
+            val art = artworkUrls[artist + "|||" + track]
+            Column(Modifier.fillMaxWidth().background(Color(0xFF17241C), RoundedCornerShape(22.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("LATEST LISTEN", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.Default.History, null, tint = Muted, modifier = Modifier.size(17.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (art != null) AsyncImage(model = art, contentDescription = null,
+                        modifier = Modifier.size(104.dp).background(Surface, RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+                    else Box(Modifier.size(104.dp).background(Surface, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.MusicNote, null, tint = Green, modifier = Modifier.size(42.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(track, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                        Text(artist, color = Muted, fontSize = 14.sp, maxLines = 1)
+                        Text(first.optString("listened_at").replace("T", " · ").take(16), color = Green, fontSize = 10.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+        if (count > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (index in 1 until minOf(count, 3)) RecentMiniTile(recent.optJSONObject(index), artworkUrls, Modifier.weight(1f))
+        }
+        if (count > 3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (index in 3 until count) RecentMiniTile(recent.optJSONObject(index), artworkUrls, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun RecentMiniTile(item: org.json.JSONObject?, artworkUrls: Map<String, String>, modifier: Modifier) {
+    if (item == null) return
+    val track = item.optString("track", "Unknown track")
+    val artist = item.optString("artist", "Unknown artist")
+    val art = artworkUrls[artist + "|||" + track]
+    Row(modifier.background(Surface, RoundedCornerShape(13.dp)).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (art != null) AsyncImage(model = art, contentDescription = null,
+            modifier = Modifier.size(38.dp).background(Bg, RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop)
+        else Box(Modifier.size(38.dp).background(Color(0xFF24372C), RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.MusicNote, null, tint = Green, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(7.dp))
+        Column(Modifier.weight(1f)) {
+            Text(track, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(artist, color = Muted, fontSize = 9.sp, maxLines = 1)
+        }
+    }
+}
+
 @Composable
 private fun StatsPage(modifier: Modifier, store: SecureStore, username: String?) {
     var period by remember { mutableStateOf("month") }
