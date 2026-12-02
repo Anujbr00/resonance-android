@@ -125,51 +125,104 @@ private fun ResonanceApp(
     var username by remember { mutableStateOf(store.username()) }
     val tabs = listOf("Home", "Stats", "History", "Profile")
     val icons = listOf(Icons.Default.Home, Icons.Default.BarChart, Icons.Default.History, Icons.Default.Person)
-    Scaffold(
-        containerColor = Bg,
-        bottomBar = {
-            NavigationBar(containerColor = Color(0xFF101612)) {
-                tabs.forEachIndexed { index, label ->
-                    NavigationBarItem(
-                        selected = selected == index,
-                        onClick = { selected = index },
-                        icon = { Icon(icons[index], contentDescription = label) },
-                        label = { Text(label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Green, selectedTextColor = Green,
-                            indicatorColor = Color(0xFF183A29),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted
-                        )
-                    )
-                }
-            }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var floatingNowPlaying by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    LaunchedEffect(context) {
+        while (true) {
+            val raw = context.getSharedPreferences(
+                app.resonance.scrobble.MediaSessionListener.NOW_PLAYING_PREFS,
+                android.content.Context.MODE_PRIVATE
+            ).getString("snapshot", null)
+            val parsed = raw?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            val age = parsed?.optLong("updated_at", 0L)?.let { System.currentTimeMillis() - it } ?: Long.MAX_VALUE
+            floatingNowPlaying = parsed?.takeIf { age in 0..8_000L }
+            delay(1_000L)
         }
-    ) { padding ->
+    }
+
+    Box(Modifier.fillMaxSize().background(Bg)) {
         when (selected) {
-            0 -> HomePage(Modifier.padding(padding), store, username, detectionAccessGranted(), onEnableDetection)
-            1 -> StatsPage(Modifier.padding(padding), store, username)
-            2 -> HistoryPage(Modifier.padding(padding), store, username)
+            0 -> HomePage(Modifier.fillMaxSize(), store, username, detectionAccessGranted(), onEnableDetection)
+            1 -> StatsPage(Modifier.fillMaxSize(), store, username)
+            2 -> HistoryPage(Modifier.fillMaxSize(), store, username)
             else -> ProfilePage(
-                Modifier.padding(padding), username, onEnableDetection, onOpenWebsite,
+                Modifier.fillMaxSize(), username, onEnableDetection, onOpenWebsite,
                 onLogin = { user, pass, callback ->
                     onLogin(user, pass) { result ->
                         result.onSuccess { username = it }
                         callback(result)
                     }
                 },
-                onLogout = {
-                    onLogout { username = null }
-                }
+                onLogout = { onLogout { username = null } }
             )
+        }
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (floatingNowPlaying != null) {
+                Row(
+                    Modifier.fillMaxWidth().background(Color(0xFF1B2820), RoundedCornerShape(22.dp))
+                        .clickable { selected = 0 }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(36.dp).background(Color(0xFF294634), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.MusicNote, null, tint = Green)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(floatingNowPlaying?.optString("track") ?: "Nothing playing", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(floatingNowPlaying?.optString("artist") ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
+                    }
+                    Icon(if (floatingNowPlaying?.optBoolean("is_playing", false) == true) Icons.Default.GraphicEq else Icons.Default.Pause,
+                        null, tint = Green, modifier = Modifier.size(18.dp))
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xF21A211C), RoundedCornerShape(28.dp))
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEachIndexed { index, label ->
+                    val active = selected == index
+                    Column(
+                        Modifier.weight(1f).clickable { selected = index }.padding(vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            Modifier.size(if (active) 36.dp else 32.dp)
+                                .background(if (active) Green else Color.Transparent, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(icons[index], contentDescription = label,
+                                tint = if (active) Color(0xFF06140C) else Muted,
+                                modifier = Modifier.size(19.dp))
+                        }
+                        Text(label, color = if (active) Green else Muted, fontSize = 9.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun PageHeader(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = Muted, fontSize = 13.sp)
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).background(Color(0xFF173C29), RoundedCornerShape(13.dp)),
+            contentAlignment = Alignment.Center) {
+            Text("R", color = Green, fontSize = 25.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Muted, fontSize = 11.sp)
+        }
     }
 }
 
@@ -282,9 +335,9 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
     }
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        item { PageHeader("Your listening", "Your music, remembered.") }
+        item { PageHeader("Home", "Your music, remembered.") }
         if (!detectionEnabled) {
             item {
                 Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(20.dp)).padding(16.dp),
@@ -465,9 +518,9 @@ private fun StatsPage(modifier: Modifier, store: SecureStore, username: String?)
     val topTracks = recap?.optJSONArray("top_tracks")
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { PageHeader("Your Stats", "Explore your listening patterns.") }
+        item { PageHeader("Stats", "Explore your listening patterns.") }
         item { FilterRow(labels, labels[periods.indexOf(period)]) { selected ->
             period = periods[labels.indexOf(selected)]
         } }
@@ -612,7 +665,7 @@ private fun HistoryPage(modifier: Modifier, store: SecureStore, username: String
     }
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PageHeader("History", "Your latest listening activity.") }
         if (username == null) {
