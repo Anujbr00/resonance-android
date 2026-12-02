@@ -751,7 +751,7 @@ private fun ProfilePage(
                 savedMediaApps.isEmpty() -> "No apps selected"
                 else -> "${savedMediaApps.size} apps selected"
             }
-            SettingRow("Scrobble from apps", sourceSummary, Icons.Default.LibraryMusic) {
+            SettingRow("Scrobble from apps", sourceSummary, Icons.Default.MusicNote) {
                 draftMediaApps = savedMediaApps ?: launchableApps.map { it.first }.toSet()
                 showMediaApps = true
             }
