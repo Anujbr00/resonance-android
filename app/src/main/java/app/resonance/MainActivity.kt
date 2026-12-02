@@ -137,6 +137,17 @@ private fun ResonanceApp(
     val icons = listOf(Icons.Default.Home, Icons.Default.BarChart, Icons.Default.History, Icons.Default.Person)
     val context = androidx.compose.ui.platform.LocalContext.current
     var floatingNowPlaying by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var floatingArtworkUrl by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(username, floatingNowPlaying?.optString("artist"), floatingNowPlaying?.optString("track")) {
+        val current = floatingNowPlaying ?: run { floatingArtworkUrl = null; return@LaunchedEffect }
+        val token = store.token() ?: run { floatingArtworkUrl = null; return@LaunchedEffect }
+        val artist = current.optString("artist")
+        val track = current.optString("track")
+        val album = current.optString("album").takeIf { it.isNotBlank() && it != "null" }
+        floatingArtworkUrl = withContext(Dispatchers.IO) {
+            runCatching { ResonanceApi().artwork(token, artist, track, album) }.getOrNull()
+        }
+    }
     LaunchedEffect(context) {
         while (true) {
             val raw = context.getSharedPreferences(
@@ -179,10 +190,11 @@ private fun ResonanceApp(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val artwork = floatingNowPlaying?.optString("artwork")?.takeIf { it.isNotBlank() && it != "null" }
+                    val remoteArtwork = floatingArtworkUrl
                     Box(Modifier.size(42.dp).background(Color(0xFF294634), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                        if (artwork != null) {
-                            AsyncImage(model = if (artwork.startsWith("/")) java.io.File(artwork) else artwork, contentDescription = "Now playing album art",
-                                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        if (artwork != null || remoteArtwork != null) {
+                            AsyncImage(model = artwork?.let { if (it.startsWith("/")) java.io.File(it) else it } ?: remoteArtwork,
+                                contentDescription = "Now playing album art", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         } else {
                             Icon(Icons.Default.MusicNote, null, tint = Green)
                         }
