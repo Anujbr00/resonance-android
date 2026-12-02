@@ -55,6 +55,40 @@ class SecureStore(context: Context) {
     fun isMediaSourceAllowed(packageName: String): Boolean =
         selectedMediaPackages()?.contains(packageName) ?: true
 
+    /** Small persistent artwork URL index; image bytes themselves are cached by Coil on disk. */
+    fun cachedArtworkUrls(username: String): Map<String, String> {
+        val json = prefs.getString("artwork_urls_$username", null)?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        } ?: return emptyMap()
+        return buildMap {
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                json.optString(key).takeIf { it.startsWith("http", true) }?.let { put(key, it) }
+            }
+        }
+    }
+
+    fun saveArtworkUrls(username: String, values: Map<String, String>) {
+        if (values.isEmpty()) return
+        val merged = JSONObject(prefs.getString("artwork_urls_$username", "{}") ?: "{}")
+        values.forEach { (key, url) -> if (url.startsWith("http", true)) merged.put(key, url) }
+        // Keep the index bounded; Coil owns the larger image-byte cache.
+        val keys = merged.keys().asSequence().toList()
+        if (keys.size > 300) keys.take(keys.size - 300).forEach(merged::remove)
+        prefs.edit().putString("artwork_urls_$username", merged.toString()).apply()
+    }
+
+    /** Wrapped statistics are displayed from cache first, then refreshed in the background. */
+    fun cachedWrapped(username: String, period: String): JSONObject? =
+        prefs.getString("wrapped_${username}_$period", null)?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        }
+
+    fun saveWrapped(username: String, period: String, value: JSONObject) {
+        prefs.edit().putString("wrapped_${username}_$period", value.toString()).apply()
+    }
+
     /** Cached recommendation snapshot; shown immediately while the network refreshes. */
     fun cachedRecommendations(username: String): JSONObject? =
         prefs.getString("recommendations_$username", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
