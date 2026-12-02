@@ -73,8 +73,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Bg, surface = Surface, primary = Green,
-                onBackground = Color.White, onSurface = Color.White
+                onBackground = Color.White, onSurface = Color.White,
+                onSurfaceVariant = Color.White, onPrimary = Color(0xFF06140C)
             )) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides Color.White
+                ) {
+                    androidx.compose.material3.ProvideTextStyle(
+                        MaterialTheme.typography.bodyMedium.copy(color = Color.White)
+                    ) {
                 ResonanceApp(
                     store = store,
                     detectionAccessGranted = { detectionAccessGranted },
