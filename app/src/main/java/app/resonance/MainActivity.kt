@@ -721,7 +721,7 @@ private fun ProfilePage(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Share Now Playing", fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Text("Show the track you're listening to on your Resonance profile and website. Off by default.",
+                        Text("Publish your current track to Resonance. Your account privacy settings control who can see it. Off by default.",
                             color = Muted, fontSize = 12.sp)
                     }
                     Switch(checked = shareNowPlaying, onCheckedChange = {
