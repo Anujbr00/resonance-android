@@ -180,12 +180,13 @@ private fun ResonanceApp(
 
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-                .background(Color(0xF20D0D0D), RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)),
-            verticalArrangement = Arrangement.spacedBy(0.dp)
+                .background(Color(0xF20D0D0D), RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (floatingNowPlaying != null) {
                 Row(
-                    Modifier.fillMaxWidth().background(Color(0xFF1B2820), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    Modifier.fillMaxWidth().background(Color(0xFF1B2820), RoundedCornerShape(18.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -209,7 +210,7 @@ private fun ResonanceApp(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -417,6 +418,7 @@ private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, 
                                     Icon(Icons.Default.MusicNote, null, tint = Green)
                                 }
                             }
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(trackName, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text(artistName, color = Muted, fontSize = 12.sp, maxLines = 1)
@@ -704,6 +706,21 @@ private fun ProfilePage(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var shareNowPlaying by remember(username) { mutableStateOf(store.shareNowPlaying()) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    val launchableApps = remember(appContext) {
+        val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        appContext.packageManager.queryIntentActivities(launchIntent, 0)
+            .mapNotNull { info ->
+                val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
+                if (packageName == appContext.packageName) return@mapNotNull null
+                packageName to info.loadLabel(appContext.packageManager).toString()
+            }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+    }
+    var showMediaApps by remember { mutableStateOf(false) }
+    var draftMediaApps by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val savedMediaApps = store.selectedMediaPackages()
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 10.dp, bottom = 150.dp),
@@ -728,6 +745,17 @@ private fun ProfilePage(
             }
         }
         item { SettingRow("Music detection", "Grant notification access", Icons.Default.GraphicEq, onEnableDetection) }
+        item {
+            val sourceSummary = when {
+                savedMediaApps == null -> "All supported apps"
+                savedMediaApps.isEmpty() -> "No apps selected"
+                else -> "${savedMediaApps.size} apps selected"
+            }
+            SettingRow("Scrobble from apps", sourceSummary, Icons.Default.LibraryMusic) {
+                draftMediaApps = savedMediaApps ?: launchableApps.map { it.first }.toSet()
+                showMediaApps = true
+            }
+        }
         if (username != null) {
             item {
                 Row(
@@ -748,6 +776,51 @@ private fun ProfilePage(
         }
         item { SettingRow("Import listening history", "Open Resonance website importer", Icons.Default.OpenInBrowser, onOpenWebsite) }
         item { SettingRow("About", "Resonance for Android · 0.1.0", Icons.Default.Info) { } }
+    }
+
+    if (showMediaApps) {
+        AlertDialog(
+            onDismissRequest = { showMediaApps = false },
+            title = { Text("Scrobble from apps") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose which installed apps Resonance should listen to. Apps not selected here will be ignored.",
+                        color = Muted, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Select all", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Checkbox(checked = launchableApps.isNotEmpty() && draftMediaApps.containsAll(launchableApps.map { it.first }),
+                            onCheckedChange = { checked ->
+                                draftMediaApps = if (checked) launchableApps.map { it.first }.toSet() else emptySet()
+                            })
+                    }
+                    Divider(color = Color(0xFF26332B))
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(launchableApps, key = { it.first }) { (packageName, appLabel) ->
+                            Row(Modifier.fillMaxWidth().clickable {
+                                draftMediaApps = if (packageName in draftMediaApps) draftMediaApps - packageName
+                                    else draftMediaApps + packageName
+                            }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(appLabel, modifier = Modifier.weight(1f), maxLines = 1)
+                                Checkbox(checked = packageName in draftMediaApps, onCheckedChange = { checked ->
+                                    draftMediaApps = if (checked) draftMediaApps + packageName else draftMediaApps - packageName
+                                })
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (launchableApps.isNotEmpty() && draftMediaApps.containsAll(launchableApps.map { it.first }))
+                        store.resetMediaPackages()
+                    else store.setSelectedMediaPackages(draftMediaApps)
+                    showMediaApps = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMediaApps = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showLogin) {
