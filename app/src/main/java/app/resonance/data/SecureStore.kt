@@ -23,6 +23,17 @@ class SecureStore(context: Context) {
     fun username(): String? = prefs.getString("username", null)
     fun clearSession() { prefs.edit().remove("token").remove("username").apply() }
 
+    /** Live listening presence is opt-in and scoped to the signed-in account. */
+    fun shareNowPlaying(): Boolean {
+        val user = username() ?: return false
+        return prefs.getBoolean("share_now_playing_$user", false)
+    }
+
+    fun setShareNowPlaying(enabled: Boolean) {
+        val user = username() ?: return
+        prefs.edit().putBoolean("share_now_playing_$user", enabled).apply()
+    }
+
     /** Cached recommendation snapshot; shown immediately while the network refreshes. */
     fun cachedRecommendations(username: String): JSONObject? =
         prefs.getString("recommendations_$username", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
