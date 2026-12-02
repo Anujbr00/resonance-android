@@ -1,10 +1,17 @@
 package app.resonance
 
 import android.content.Intent
+import android.content.ComponentName
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,9 +47,28 @@ private val Green = Color(0xFF20C879)
 private val Muted = Color(0xFF9BAAA1)
 
 class MainActivity : ComponentActivity() {
+    private var detectionAccessGranted by mutableStateOf(false)
+
+    private fun updateDetectionAccess() {
+        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
+        val component = ComponentName(this, app.resonance.scrobble.MediaSessionListener::class.java)
+        detectionAccessGranted = enabled.split(":").any {
+            it.equals(component.flattenToString(), ignoreCase = true) || it.equals(component.flattenToShortString(), ignoreCase = true)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateDetectionAccess()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = SecureStore(applicationContext)
+        Coil.setImageLoader(ImageLoader.Builder(applicationContext)
+            .memoryCache { MemoryCache.Builder(applicationContext).maxSizePercent(0.20).build() }
+            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("resonance-artwork")).maxSizeBytes(100L * 1024L * 1024L).build() }
+            .build())
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Bg, surface = Surface, primary = Green,
@@ -50,6 +76,7 @@ class MainActivity : ComponentActivity() {
             )) {
                 ResonanceApp(
                     store = store,
+                    detectionAccessGranted = { detectionAccessGranted },
                     onLogin = { username, password, onResult ->
                         lifecycleScope.launch {
                             val result = withContext(Dispatchers.IO) {
@@ -87,6 +114,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ResonanceApp(
     store: SecureStore,
+    detectionAccessGranted: () -> Boolean,
     onLogin: (String, String, (Result<String>) -> Unit) -> Unit,
     onLogout: (() -> Unit) -> Unit,
     onEnableDetection: () -> Unit,
@@ -117,7 +145,7 @@ private fun ResonanceApp(
         }
     ) { padding ->
         when (selected) {
-            0 -> HomePage(Modifier.padding(padding), store, username, onEnableDetection)
+            0 -> HomePage(Modifier.padding(padding), store, username, detectionAccessGranted(), onEnableDetection)
             1 -> StatsPage(Modifier.padding(padding), store, username)
             2 -> HistoryPage(Modifier.padding(padding), store, username)
             else -> ProfilePage(
@@ -145,7 +173,7 @@ private fun PageHeader(title: String, subtitle: String) {
 }
 
 @Composable
-private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, onEnableDetection: () -> Unit) {
+private fun HomePage(modifier: Modifier, store: SecureStore, username: String?, detectionEnabled: Boolean, onEnableDetection: () -> Unit) {
     var recent by remember { mutableStateOf<org.json.JSONArray?>(null) }
     var today by remember { mutableStateOf<org.json.JSONObject?>(null) }
     var recommendations by remember { mutableStateOf<org.json.JSONArray?>(null) }
