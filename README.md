@@ -10,9 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/itsmeadarsh2008/resonance-android/releases/download/v1.1.0/resonance-1.1.0-universal.apk"><strong>Download v1.1.0</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/itsmeadarsh2008/resonance-android/releases">All releases</a>
+  <a href="https://github.com/itsmeadarsh2008/resonance-android/releases"><strong>All releases</strong></a>
 </p>
 
 <p align="center">
@@ -30,7 +28,7 @@
 
 ## Install
 
-1. Download the [universal APK for version 1.1.0](https://github.com/itsmeadarsh2008/resonance-android/releases/download/v1.1.0/resonance-1.1.0-universal.apk).
+1. Download the latest APK from **All releases** above.
 2. Open the downloaded APK and allow installation from your browser or file manager if Android prompts you.
 3. Sign in with your Resonance account.
 4. In **Profile**, enable **Music detection** and grant Resonance Notification Access. Choose which player apps to monitor if desired.
@@ -58,7 +56,7 @@ gradle testDebugUnitTest
 gradle assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/`. A local `assembleRelease` build is unsigned; install the signed APK from the [GitHub Releases page](https://github.com/itsmeadarsh2008/resonance-android/releases).
+The debug APK is written to `app/build/outputs/apk/debug/`. A local `assembleRelease` build is unsigned; install the signed APK from the GitHub Releases page.
 
 ## Continuous integration
 
