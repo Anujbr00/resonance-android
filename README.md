@@ -67,3 +67,11 @@ GitHub Actions builds a debug APK on pushes and pull requests targeting `main`, 
 - [Resonance website](https://resonance.env.pm)
 - [Resonance API documentation](https://resonance.env.pm/docs)
 - [Report a bug or request a feature](https://github.com/itsmeadarsh2008/resonance-android/issues)
+
+## License
+
+The Resonance for Android source code is licensed under the **GNU Affero General Public License v3.0 only**. See [LICENSE](LICENSE) for the full text.
+
+AGPLv3 includes source-availability requirements for modified versions that users interact with over a network.
+
+Third-party components and assets retain their own licenses. In particular, the bundled Maven Pro typeface is licensed under the SIL Open Font License 1.1; its license is included at [`app/src/main/assets/licenses/MavenPro-OFL.txt`](app/src/main/assets/licenses/MavenPro-OFL.txt).

@@ -633,7 +633,7 @@ private fun AboutCard(serverHost: String) {
             IndentedDivider()
             DetailRow("Typeface", "Maven Pro · SIL OFL")
             IndentedDivider()
-            DetailRow("Licence", "AGPL-3.0")
+            DetailRow("Licence", "AGPL-3.0-only")
         }
     }
 }
