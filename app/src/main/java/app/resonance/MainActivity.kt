@@ -11,6 +11,11 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.compose.AsyncImage
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
 import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -145,6 +150,7 @@ private fun ResonanceApp(
     val tabs = listOf("Home", "Stats", "History", "Profile")
     val icons = listOf(Icons.Default.Home, Icons.Default.BarChart, Icons.Default.History, Icons.Default.Person)
     val context = androidx.compose.ui.platform.LocalContext.current
+    val hazeState = remember { HazeState() }
     var floatingNowPlaying by remember { mutableStateOf<org.json.JSONObject?>(null) }
     var floatingArtworkUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(username, floatingNowPlaying?.optString("artist"), floatingNowPlaying?.optString("track")) {
@@ -179,7 +185,7 @@ private fun ResonanceApp(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().background(Bg).hazeSource(hazeState)) {
         when (selected) {
             0 -> HomePage(Modifier.fillMaxSize(), store, username, detectionAccessGranted(), onEnableDetection)
             1 -> StatsPage(Modifier.fillMaxSize(), store, username)
@@ -199,6 +205,15 @@ private fun ResonanceApp(
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
+                .hazeEffect(
+                    state = hazeState,
+                    style = HazeStyle(
+                        backgroundColor = Color(0x550D0D0D),
+                        blurRadius = 20.dp,
+                        tint = HazeTint(color = Color(0xFF17231C).copy(alpha = 0.12f)),
+                        noiseFactor = 0f
+                    )
+                )
                 .clip(RoundedCornerShape(28.dp))
         ) {
             Column(
