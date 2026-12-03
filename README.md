@@ -1,21 +1,23 @@
-# Resonance for Android
-
 <p align="center">
   <img src="docs/assets/resonance-app-icon.svg" alt="Resonance app icon" width="144">
 </p>
 
+<h1 align="center">Resonance for Android</h1>
+
 <p align="center">
-  The official Android app for <a href="https://resonance.env.pm">Resonance</a>.
-  Keep your listening history, discover listening insights, and scrobble music from compatible Android players.
+  <strong><em>The official app for your listening life.</em></strong><br>
+  Scrobble, explore your listening history, and discover new insights.
 </p>
 
 <p align="center">
-  <a href="https://github.com/itsmeadarsh2008/resonance-android/releases/download/v1.1.0/resonance-1.1.0-universal.apk">Download Resonance 1.1.0</a>
-  ·
+  <a href="https://github.com/itsmeadarsh2008/resonance-android/releases/download/v1.1.0/resonance-1.1.0-universal.apk"><strong>Download v1.1.0</strong></a>
+  &nbsp;·&nbsp;
   <a href="https://github.com/itsmeadarsh2008/resonance-android/releases">All releases</a>
 </p>
 
-Resonance for Android is a companion to the Resonance listening-history service. It observes media sessions exposed by other apps; it does not play or record audio.
+<p align="center">
+  <sub>Built for Android · Open source · Powered by <a href="https://resonance.env.pm">Resonance</a></sub>
+</p>
 
 ## Features
 
