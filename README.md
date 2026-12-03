@@ -23,6 +23,7 @@
 - **Configurable threshold:** Choose to scrobble after 10–100% of a known track (50% by default). Tracks without a reported duration use a four-minute threshold. Paused time is not counted.
 - **Offline queue:** Saves eligible listens locally and retries uploads when a network connection is available.
 - **Listening dashboard:** See recent plays, today's listening, history, personalized recommendations, and statistics such as top artists, tracks, albums, and activity.
+- **Community profiles:** Browse your followers and mutual friends, open public profiles, follow or unfollow people, view the friends' feed, and compare listening taste. Other users' raw listening histories and loved-track lists remain private.
 - **Personal controls:** Choose which media apps to monitor, optionally share now playing, and customize the theme, accent, and floating navigation bar.
 - **Official or self-hosted server:** The official Resonance service is selected by default. You can change the server in Profile.
 - **Update notices:** Checks GitHub Releases on app start or return to the app (at most once every 24 hours) and shows a notice when a newer version is available. You can also check from Profile → About.

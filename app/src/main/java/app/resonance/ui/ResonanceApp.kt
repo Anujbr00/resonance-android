@@ -73,6 +73,7 @@ import app.resonance.ui.components.NowPlayingStrip
 import app.resonance.ui.components.Wordmark
 import app.resonance.ui.screens.HistoryScreen
 import app.resonance.ui.screens.HomeScreen
+import app.resonance.ui.screens.CommunityScreen
 import app.resonance.ui.screens.ProfileScreen
 import app.resonance.ui.screens.StatsScreen
 import dev.chrisbanes.haze.HazeInputScale
@@ -191,6 +192,7 @@ fun ResonanceApp(
     onOpenWebsite: () -> Unit
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    var showCommunity by rememberSaveable { mutableStateOf(false) }
     var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
     var username by remember { mutableStateOf(store.username()) }
     var displayName by remember { mutableStateOf(store.displayName()) }
@@ -292,7 +294,10 @@ fun ResonanceApp(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             tonalElevation = 0.dp
                         ) {
-                            AppNavigationItems(selected) { selected = it }
+                            AppNavigationItems(selected) {
+                                selected = it
+                                showCommunity = false
+                            }
                         }
                     }
                 }
@@ -339,63 +344,78 @@ fun ResonanceApp(
                         floatingBarBottomPadding = floatingBarBottomPadding,
                         onRequestLogin = { showLogin = true }
                     )
-                    else -> ProfileScreen(
-                        store = store,
-                        username = username,
-                        displayName = displayName,
-                        avatar = avatar,
-                        profile = profile,
-                        profileLoading = profileLoading,
-                        pendingCount = pendingCount,
-                        detectionEnabled = detectionEnabled,
-                        accentKey = accentKey,
-                        onAccentChange = onAccentChange,
-                        themeModeKey = themeModeKey,
-                        onThemeModeChange = onThemeModeChange,
-                        floatingNavigationBarEnabled = floatingNavigationBarEnabled,
-                        onFloatingNavigationBarChange = {
-                            floatingNavigationBarEnabled = it
-                            store.setFloatingNavigationBarEnabled(it)
-                        },
-                        floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
-                        onFloatingNavigationBarBlurChange = {
-                            floatingNavigationBarBlurEnabled = it
-                            store.setFloatingNavigationBarBlurEnabled(it)
-                        },
-                        floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
-                        onFloatingNavigationBarBlurRadiusChange = {
-                            floatingNavigationBarBlurRadiusDp = it
-                        },
-                        onFloatingNavigationBarBlurRadiusChangeFinished = {
-                            store.setFloatingNavigationBarBlurRadiusDp(it)
-                        },
-                        floatingBarBottomPadding = floatingBarBottomPadding,
-                        serverUrl = serverUrl,
-                        onServerChange = { url ->
-                            onServerChange(url)
-                            username = null
-                            displayName = null
-                            avatar = null
-                            profile = null
-                            profileLoading = false
-                            selected = 0
-                        },
-                        onEnableDetection = onEnableDetection,
-                        onOpenWebsite = onOpenWebsite,
-                        onRequestLogin = { showLogin = true },
-                        updateStatus = updateStatus,
-                        onCheckForUpdates = onCheckForUpdates,
-                        onOpenRelease = onOpenRelease,
-                        onRefreshProfile = { profileRefreshKey++ },
-                        onLogout = {
-                            onLogout()
-                            username = null
-                            displayName = null
-                            avatar = null
-                            profile = null
-                            selected = 0
+                    else -> {
+                        val communityUsername = username
+                        if (showCommunity && communityUsername != null) {
+                            CommunityScreen(
+                                store = store,
+                                username = communityUsername,
+                                floatingBarBottomPadding = floatingBarBottomPadding,
+                                onBackToProfile = { showCommunity = false }
+                            )
+                        } else {
+                            ProfileScreen(
+                                store = store,
+                                username = username,
+                                displayName = displayName,
+                                avatar = avatar,
+                                profile = profile,
+                                profileLoading = profileLoading,
+                                pendingCount = pendingCount,
+                                detectionEnabled = detectionEnabled,
+                                accentKey = accentKey,
+                                onAccentChange = onAccentChange,
+                                themeModeKey = themeModeKey,
+                                onThemeModeChange = onThemeModeChange,
+                                floatingNavigationBarEnabled = floatingNavigationBarEnabled,
+                                onFloatingNavigationBarChange = {
+                                    floatingNavigationBarEnabled = it
+                                    store.setFloatingNavigationBarEnabled(it)
+                                },
+                                floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
+                                onFloatingNavigationBarBlurChange = {
+                                    floatingNavigationBarBlurEnabled = it
+                                    store.setFloatingNavigationBarBlurEnabled(it)
+                                },
+                                floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
+                                onFloatingNavigationBarBlurRadiusChange = {
+                                    floatingNavigationBarBlurRadiusDp = it
+                                },
+                                onFloatingNavigationBarBlurRadiusChangeFinished = {
+                                    store.setFloatingNavigationBarBlurRadiusDp(it)
+                                },
+                                floatingBarBottomPadding = floatingBarBottomPadding,
+                                serverUrl = serverUrl,
+                                onServerChange = { url ->
+                                    onServerChange(url)
+                                    username = null
+                                    displayName = null
+                                    avatar = null
+                                    profile = null
+                                    profileLoading = false
+                                    showCommunity = false
+                                    selected = 0
+                                },
+                                onEnableDetection = onEnableDetection,
+                                onOpenWebsite = onOpenWebsite,
+                                onRequestLogin = { showLogin = true },
+                                updateStatus = updateStatus,
+                                onCheckForUpdates = onCheckForUpdates,
+                                onOpenRelease = onOpenRelease,
+                                onRefreshProfile = { profileRefreshKey++ },
+                                onOpenCommunity = { showCommunity = true },
+                                onLogout = {
+                                    onLogout()
+                                    username = null
+                                    displayName = null
+                                    avatar = null
+                                    profile = null
+                                    showCommunity = false
+                                    selected = 0
+                                }
+                            )
                         }
-                    )
+                    }
                 }
             }
         }
@@ -433,7 +453,10 @@ fun ResonanceApp(
                             containerColor = Color.Transparent,
                             tonalElevation = 0.dp
                         ) {
-                            AppNavigationItems(selected) { selected = it }
+                            AppNavigationItems(selected) {
+                                selected = it
+                                showCommunity = false
+                            }
                         }
                     }
                 }
@@ -450,6 +473,7 @@ fun ResonanceApp(
                 displayName = session.displayName
                 avatar = session.avatar
                 showLogin = false
+                showCommunity = false
                 selected = 3
             },
             onOpenWebsite = onOpenWebsite
