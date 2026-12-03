@@ -772,7 +772,6 @@ private fun AppearanceCard(
                 value = floatingNavigationBarBlurRadiusDp.toFloat(),
                 onValueChange = { onFloatingNavigationBarBlurRadiusChange(it.roundToInt()) },
                 valueRange = 8f..48f,
-                steps = 19,
                 enabled = floatingNavigationBarEnabled && floatingNavigationBarBlurEnabled,
                 onValueChangeFinished = {
                     onFloatingNavigationBarBlurRadiusChangeFinished(floatingNavigationBarBlurRadiusDp)

@@ -60,8 +60,10 @@ class SecureStore(context: Context) {
         prefs.edit().putBoolean("floating_navigation_bar_blur_enabled", enabled).apply()
     }
 
-    fun floatingNavigationBarBlurRadiusDp(): Int =
-        prefs.getInt("floating_navigation_bar_blur_radius_dp", 36).coerceIn(8, 48)
+    fun floatingNavigationBarBlurRadiusDp(): Int {
+        val savedRadiusDp = prefs.getInt("floating_navigation_bar_blur_radius_dp", 36)
+        return if (savedRadiusDp < 8) 36 else savedRadiusDp.coerceAtMost(48)
+    }
 
     fun setFloatingNavigationBarBlurRadiusDp(radiusDp: Int) {
         prefs.edit().putInt("floating_navigation_bar_blur_radius_dp", radiusDp.coerceIn(8, 48)).apply()
