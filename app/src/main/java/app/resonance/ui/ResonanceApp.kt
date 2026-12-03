@@ -137,10 +137,10 @@ private fun FloatingMaterialPanel(
     val hazeStyle = remember(surface) {
         HazeStyle(
             backgroundColor = surface,
-            tint = HazeTint(surface.copy(alpha = 0.78f)),
-            blurRadius = 24.dp,
+            tint = HazeTint(surface.copy(alpha = 0.93f)),
+            blurRadius = 32.dp,
             noiseFactor = 0f,
-            fallbackTint = HazeTint(surface.copy(alpha = 0.88f))
+            fallbackTint = HazeTint(surface.copy(alpha = 0.93f))
         )
     }
 
@@ -205,7 +205,7 @@ fun ResonanceApp(
     val detectionEnabled = detectionAccessGranted()
     val hazeState = rememberHazeState()
     val floatingBarBottomPadding = if (floatingNavigationBarEnabled) {
-        96.dp + if (nowPlaying != null) 72.dp else 0.dp
+        96.dp + if (nowPlaying != null) 64.dp else 0.dp
     } else {
         0.dp
     }
@@ -387,36 +387,33 @@ fun ResonanceApp(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (nowPlaying != null) {
-                    FloatingMaterialPanel(
-                        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        hazeState = hazeState,
-                        blurEnabled = floatingNavigationBarBlurEnabled
-                    ) {
-                        NowPlayingStrip(
-                            nowPlaying = nowPlaying,
-                            artwork = nowPlayingArtwork,
-                            onClick = { selected = 0 },
-                            floating = true
-                        )
-                    }
-                }
-
                 FloatingMaterialPanel(
                     modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
                     hazeState = hazeState,
                     blurEnabled = floatingNavigationBarBlurEnabled
                 ) {
-                    NavigationBar(
-                        containerColor = Color.Transparent,
-                        tonalElevation = 0.dp
-                    ) {
-                        AppNavigationItems(selected) { selected = it }
+                    Column {
+                        if (nowPlaying != null) {
+                            NowPlayingStrip(
+                                nowPlaying = nowPlaying,
+                                artwork = nowPlayingArtwork,
+                                onClick = { selected = 0 },
+                                floating = true
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+                            )
+                        }
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp
+                        ) {
+                            AppNavigationItems(selected) { selected = it }
+                        }
                     }
                 }
             }
