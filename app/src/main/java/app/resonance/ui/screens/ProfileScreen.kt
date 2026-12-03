@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.resonance.BuildConfig
+import app.resonance.data.AppUpdateStatus
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
@@ -130,6 +131,9 @@ fun ProfileScreen(
     onEnableDetection: () -> Unit,
     onOpenWebsite: () -> Unit,
     onRequestLogin: () -> Unit,
+    updateStatus: AppUpdateStatus,
+    onCheckForUpdates: () -> Unit,
+    onOpenRelease: (String) -> Unit,
     onRefreshProfile: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -258,7 +262,7 @@ fun ProfileScreen(
                             onFloatingNavigationBarBlurRadiusChangeFinished
                     )
                 }
-                item { AboutCard(serverHost) }
+                item { AboutCard(serverHost, updateStatus, onCheckForUpdates, onOpenRelease) }
             } else {
                 item {
                     IdentityCard(
@@ -426,7 +430,7 @@ fun ProfileScreen(
                         }
                     }
                 }
-                item { AboutCard(serverHost) }
+                item { AboutCard(serverHost, updateStatus, onCheckForUpdates, onOpenRelease) }
             }
         }
     }
@@ -623,7 +627,13 @@ private fun IdentityCard(
 }
 
 @Composable
-private fun AboutCard(serverHost: String) {
+private fun AboutCard(
+    serverHost: String,
+    updateStatus: AppUpdateStatus,
+    onCheckForUpdates: () -> Unit,
+    onOpenRelease: (String) -> Unit
+) {
+    val availableUpdate = (updateStatus as? AppUpdateStatus.Available)?.update
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader("About")
         ResonanceCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp)) {
@@ -634,6 +644,28 @@ private fun AboutCard(serverHost: String) {
             DetailRow("Typeface", "Maven Pro · SIL OFL")
             IndentedDivider()
             DetailRow("Licence", "AGPL-3.0-only")
+            IndentedDivider()
+            SettingRow(
+                icon = Icons.Rounded.Info,
+                title = "App updates",
+                subtitle = when (updateStatus) {
+                    AppUpdateStatus.Idle -> "Check GitHub releases for a newer version."
+                    AppUpdateStatus.Checking -> "Checking the latest GitHub release…"
+                    AppUpdateStatus.UpToDate -> "You're up to date."
+                    AppUpdateStatus.Failed -> "Couldn't check. Tap to try again."
+                    is AppUpdateStatus.Available -> "Version ${updateStatus.update.version} is available."
+                },
+                trailing = when {
+                    updateStatus == AppUpdateStatus.Checking -> "Checking"
+                    availableUpdate != null -> "View"
+                    else -> "Check"
+                },
+                onClick = if (availableUpdate == null) {
+                    onCheckForUpdates
+                } else {
+                    { onOpenRelease(availableUpdate.releasePageUrl) }
+                }
+            )
         }
     }
 }

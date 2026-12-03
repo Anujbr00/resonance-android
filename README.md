@@ -25,6 +25,7 @@
 - **Listening dashboard:** See recent plays, today's listening, history, personalized recommendations, and statistics such as top artists, tracks, albums, and activity.
 - **Personal controls:** Choose which media apps to monitor, optionally share now playing, and customize the theme, accent, and floating navigation bar.
 - **Official or self-hosted server:** The official Resonance service is selected by default. You can change the server in Profile.
+- **Update notices:** Checks GitHub Releases on app start or return to the app (at most once every 24 hours) and shows a notice when a newer version is available. You can also check from Profile → About.
 
 ## Install
 
@@ -40,6 +41,8 @@ The app requires Android 8.0 (API 26) or later. The official release is a single
 Resonance needs **Notification Access** to discover media sessions and read the track details that a player publishes, such as title, artist, album, duration, and playback state. It does not capture audio. Detection depends on each player exposing a usable Android media session, so not every player or playback situation can be guaranteed.
 
 The app requires an internet connection to communicate with your selected Resonance server. Session credentials and pending listens are stored in encrypted app storage. **Share now playing** is off by default and can be enabled or disabled in Profile. Account history and profile visibility are managed by the server.
+
+The update check contacts GitHub's public Releases API without account credentials. Updates open the official release page for you to download and install; the app does not silently install APKs. Android and Play Protect continue to apply their normal installation and security checks.
 
 ## Build from source
 

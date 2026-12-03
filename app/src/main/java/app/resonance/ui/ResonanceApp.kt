@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import app.resonance.data.AppUpdateStatus
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
@@ -180,12 +182,16 @@ fun ResonanceApp(
     serverUrl: String,
     onServerChange: (String) -> Unit,
     detectionAccessGranted: () -> Boolean,
+    updateStatus: AppUpdateStatus,
+    onCheckForUpdates: () -> Unit,
+    onOpenRelease: (String) -> Unit,
     onLogin: (String, String, (Result<ResonanceApi.Session>) -> Unit) -> Unit,
     onLogout: () -> Unit,
     onEnableDetection: () -> Unit,
     onOpenWebsite: () -> Unit
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
     var username by remember { mutableStateOf(store.username()) }
     var displayName by remember { mutableStateOf(store.displayName()) }
     var avatar by remember { mutableStateOf(store.avatar()) }
@@ -377,6 +383,9 @@ fun ResonanceApp(
                         onEnableDetection = onEnableDetection,
                         onOpenWebsite = onOpenWebsite,
                         onRequestLogin = { showLogin = true },
+                        updateStatus = updateStatus,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onOpenRelease = onOpenRelease,
                         onRefreshProfile = { profileRefreshKey++ },
                         onLogout = {
                             onLogout()
@@ -444,6 +453,33 @@ fun ResonanceApp(
                 selected = 3
             },
             onOpenWebsite = onOpenWebsite
+        )
+    }
+
+    val availableUpdate = (updateStatus as? AppUpdateStatus.Available)?.update
+    if (availableUpdate != null && dismissedUpdateVersion != availableUpdate.version) {
+        AlertDialog(
+            onDismissRequest = { dismissedUpdateVersion = availableUpdate.version },
+            title = { Text("Update available") },
+            text = {
+                Text(
+                    "Resonance ${availableUpdate.version} is available. Open the official release page to download it. Android will handle installation and security checks.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    dismissedUpdateVersion = availableUpdate.version
+                    onOpenRelease(availableUpdate.releasePageUrl)
+                }) {
+                    Text("Open release")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { dismissedUpdateVersion = availableUpdate.version }) {
+                    Text("Later")
+                }
+            }
         )
     }
 }

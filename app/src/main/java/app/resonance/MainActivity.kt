@@ -1,10 +1,12 @@
 package app.resonance
 
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,6 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import app.resonance.data.AppUpdate
+import app.resonance.data.AppUpdateStatus
+import app.resonance.data.GitHubUpdateChecker
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
@@ -30,9 +35,60 @@ import coil.memory.MemoryCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONException
+import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     private var detectionAccessGranted by mutableStateOf(false)
+    private var updateStatus by mutableStateOf<AppUpdateStatus>(AppUpdateStatus.Idle)
+
+    private fun checkForUpdates(manual: Boolean) {
+        val updatePreferences = getSharedPreferences(UPDATE_PREFERENCES, MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastCheck = updatePreferences.getLong(LAST_UPDATE_CHECK_KEY, 0L)
+        if (!manual && lastCheck > 0L && now >= lastCheck &&
+            now - lastCheck < UPDATE_CHECK_INTERVAL_MS
+        ) return
+        if (updateStatus == AppUpdateStatus.Checking) return
+
+        updateStatus = AppUpdateStatus.Checking
+        lifecycleScope.launch {
+            var completed = false
+            try {
+                val latest = withContext(Dispatchers.IO) {
+                    GitHubUpdateChecker.latestUpdate(BuildConfig.VERSION_NAME)
+                }
+                updateStatus = latest?.let(AppUpdateStatus::Available) ?: AppUpdateStatus.UpToDate
+                val editor = updatePreferences.edit()
+                if (latest == null) {
+                    editor.remove(UPDATE_VERSION_KEY).remove(UPDATE_URL_KEY)
+                } else {
+                    editor.putString(UPDATE_VERSION_KEY, latest.version)
+                        .putString(UPDATE_URL_KEY, latest.releasePageUrl)
+                }
+                editor.apply()
+                completed = true
+            } catch (e: IOException) {
+                Log.w(TAG, "Could not check for app updates", e)
+                updateStatus = AppUpdateStatus.Failed
+                completed = true
+            } catch (e: JSONException) {
+                Log.w(TAG, "GitHub returned invalid release data", e)
+                updateStatus = AppUpdateStatus.Failed
+                completed = true
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "Could not compare the app release version", e)
+                updateStatus = AppUpdateStatus.Failed
+                completed = true
+            } finally {
+                if (completed) {
+                    updatePreferences.edit()
+                        .putLong(LAST_UPDATE_CHECK_KEY, System.currentTimeMillis())
+                        .apply()
+                }
+            }
+        }
+    }
 
     private fun readDetectionAccess(): Boolean {
         val enabled = Settings.Secure.getString(
@@ -53,12 +109,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshDetectionAccess()
+        checkForUpdates(manual = false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         refreshDetectionAccess()
+        restoreCachedUpdate()
 
         val store = SecureStore(applicationContext)
         LauncherIcon.sync(applicationContext, AccentOption.fromKey(store.accentKey()))
@@ -111,6 +169,16 @@ class MainActivity : ComponentActivity() {
                         store.clearSession()
                     },
                     detectionAccessGranted = { detectionAccessGranted },
+                    updateStatus = updateStatus,
+                    onCheckForUpdates = { checkForUpdates(manual = true) },
+                    onOpenRelease = { releaseUrl ->
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(releaseUrl)))
+                        } catch (e: ActivityNotFoundException) {
+                            Log.e(TAG, "No app can open the GitHub release page", e)
+                            updateStatus = AppUpdateStatus.Failed
+                        }
+                    },
                     onLogin = { username, password, onResult ->
                         lifecycleScope.launch {
                             val result = withContext(Dispatchers.IO) {
@@ -160,5 +228,32 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    companion object {
+        private const val TAG = "MainActivity"
+        private const val UPDATE_PREFERENCES = "resonance_updates"
+        private const val LAST_UPDATE_CHECK_KEY = "last_check_at_ms"
+        private const val UPDATE_VERSION_KEY = "latest_version"
+        private const val UPDATE_URL_KEY = "latest_release_url"
+        private const val UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1_000L
+    }
+
+    private fun restoreCachedUpdate() {
+        val preferences = getSharedPreferences(UPDATE_PREFERENCES, MODE_PRIVATE)
+        val version = preferences.getString(UPDATE_VERSION_KEY, null) ?: return
+        val releaseUrl = preferences.getString(UPDATE_URL_KEY, null)
+        val isNewer = try {
+            GitHubUpdateChecker.isNewerVersion(version, BuildConfig.VERSION_NAME)
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        if (releaseUrl == null || !GitHubUpdateChecker.isOfficialReleasePage(releaseUrl) || !isNewer) {
+            preferences.edit().remove(UPDATE_VERSION_KEY).remove(UPDATE_URL_KEY).apply()
+            return
+        }
+        updateStatus = AppUpdateStatus.Available(
+            AppUpdate(version, releaseUrl)
+        )
     }
 }
