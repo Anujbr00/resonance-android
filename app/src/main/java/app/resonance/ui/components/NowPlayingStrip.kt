@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,21 +56,7 @@ fun NowPlayingStrip(
             val progress = if (nowPlaying.durationMs != null && nowPlaying.durationMs > 0L) {
                 (nowPlaying.positionMs.toFloat() / nowPlaying.durationMs).coerceIn(0f, 1f)
             } else null
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-            ) {
-                if (progress != null) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(progress)
-                            .height(2.dp)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-            }
+            if (!floating) PlaybackProgress(progress)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -110,9 +97,33 @@ fun NowPlayingStrip(
                     )
                 }
             }
+            if (floating) {
+                PlaybackProgress(progress, Modifier.padding(horizontal = 16.dp))
+            }
             if (!floating) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
             }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackProgress(progress: Float?, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(2.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ) {
+        if (progress != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth(progress)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
         }
     }
 }

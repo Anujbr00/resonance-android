@@ -137,10 +137,10 @@ private fun FloatingMaterialPanel(
     val hazeStyle = remember(surface) {
         HazeStyle(
             backgroundColor = surface,
-            tint = HazeTint(surface.copy(alpha = 0.93f)),
+            tint = HazeTint(surface.copy(alpha = 0.12f)),
             blurRadius = 32.dp,
             noiseFactor = 0f,
-            fallbackTint = HazeTint(surface.copy(alpha = 0.93f))
+            fallbackTint = HazeTint(surface.copy(alpha = 0.94f))
         )
     }
 
@@ -157,14 +157,14 @@ private fun FloatingMaterialPanel(
                 }
             ),
         shape = shape,
-        color = if (blurEnabled) Color.Transparent else surface,
+        color = if (blurEnabled) surface.copy(alpha = 0.96f) else surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = if (blurEnabled) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
         } else {
             null
         },
-        shadowElevation = if (blurEnabled) 6.dp else 4.dp,
+        shadowElevation = if (blurEnabled) 10.dp else 4.dp,
         content = content
     )
 }
