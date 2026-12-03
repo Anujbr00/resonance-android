@@ -1,5 +1,9 @@
 # Resonance for Android
 
+<p align="center">
+  <img src="docs/assets/resonance-app-icon.svg" alt="Resonance app icon" width="160">
+</p>
+
 The official Android app for [Resonance](https://resonance.env.pm). It automatically scrobbles music played in other Android apps, using Android media sessions and Resonance's native REST API.
 
 > **Development status: prototype.** Login UI and API client are now connected; automatic detection/submission is still an early implementation and has not yet been verified on a physical device or against a live account. Do not treat this repository as a release APK.
