@@ -627,10 +627,7 @@ private fun FeatureRow(icon: ImageVector, title: String, body: String) {
 
 @Composable
 private fun RecentList(items: List<JSONObject>, artworkUrls: Map<String, String>) {
-    ResonanceCard(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 3.dp),
-        verticalArrangement = Arrangement.Top
-    ) {
+    Column(verticalArrangement = Arrangement.Top) {
         items.forEachIndexed { index, item ->
             val artist = item.optString("artist", "Unknown artist")
             val track = item.optString("track", "Unknown track")

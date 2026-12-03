@@ -427,15 +427,15 @@ fun TrackRow(
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 9.dp),
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             leading?.invoke()
             ArtworkImage(
                 model = artwork,
-                contentDescription = "Artwork for $track",
-                modifier = Modifier.size(50.dp),
-                cornerRadius = 11.dp
+                contentDescription = "Artwork for $track by $artist",
+                modifier = Modifier.size(52.dp),
+                cornerRadius = 8.dp
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -458,8 +458,10 @@ fun TrackRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = trailing,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

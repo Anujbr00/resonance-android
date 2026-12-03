@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -136,7 +135,6 @@ fun ProfileScreen(
     onCheckForUpdates: () -> Unit,
     onOpenRelease: (String) -> Unit,
     onRefreshProfile: () -> Unit,
-    onOpenCommunity: () -> Unit,
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
@@ -275,17 +273,6 @@ fun ProfileScreen(
                         pendingCount = pendingCount,
                         onOpenProfile = { profileUrl?.let(openUrl) }
                     )
-                }
-                item { SectionHeader("Community") }
-                item {
-                    SettingsCard {
-                        SettingRow(
-                            icon = Icons.Rounded.Group,
-                            title = "Open community",
-                            subtitle = "Followers, friends, listening feed and taste overlap",
-                            onClick = onOpenCommunity
-                        )
-                    }
                 }
                 item { SectionHeader("Scrobbling") }
                 item {

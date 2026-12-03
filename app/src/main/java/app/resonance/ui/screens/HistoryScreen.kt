@@ -47,8 +47,6 @@ import app.resonance.ui.components.DestinationTitle
 import app.resonance.ui.components.EmptyState
 import app.resonance.ui.components.InlineMessage
 import app.resonance.ui.components.PageLoading
-import app.resonance.ui.components.ResonanceCard
-import app.resonance.ui.components.StatusPill
 import app.resonance.ui.components.TrackRow
 import app.resonance.ui.components.dayHeader
 import app.resonance.ui.components.formatListenTime
@@ -176,17 +174,12 @@ fun HistoryScreen(
                 top = 2.dp,
                 bottom = 28.dp + floatingBarBottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             item {
                 DestinationTitle(
                     title = "History",
-                    subtitle = "Every listen, in order.",
-                    trailing = {
-                        if (items.isNotEmpty()) {
-                            StatusPill("${items.size} loaded")
-                        }
-                    }
+                    subtitle = "Every listen, in order."
                 )
             }
             if (loading && items.isNotEmpty()) {
@@ -228,24 +221,19 @@ fun HistoryScreen(
                         item(key = "date-$groupIndex-$label") {
                             DateHeader(label)
                         }
-                        item(key = "listen-group-$groupIndex-$label") {
-                            ResonanceCard(
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 3.dp),
-                                verticalArrangement = Arrangement.Top
-                            ) {
-                                groupItems.forEachIndexed { index, item ->
-                                    val artist = item.optString("artist", "Unknown artist")
-                                    val track = item.optString("track", "Unknown track")
-                                    val album = item.optString("album").takeIf { it.isNotBlank() && it != "null" }
-                                    TrackRow(
-                                        track = track,
-                                        artist = artist,
-                                        album = album,
-                                        artwork = artworkUrls[artworkKey(artist, track)],
-                                        trailing = formatListenTime(item.optString("listened_at")),
-                                        showDivider = index < groupItems.lastIndex
-                                    )
-                                }
+                        groupItems.forEachIndexed { index, listen ->
+                            val artist = listen.optString("artist", "Unknown artist")
+                            val track = listen.optString("track", "Unknown track")
+                            val album = listen.optString("album").takeIf { it.isNotBlank() && it != "null" }
+                            item(key = "listen-$groupIndex-$index-${listen.optString("listened_at")}") {
+                                TrackRow(
+                                    track = track,
+                                    artist = artist,
+                                    album = album,
+                                    artwork = artworkUrls[artworkKey(artist, track)],
+                                    trailing = formatListenTime(listen.optString("listened_at")),
+                                    showDivider = index < groupItems.lastIndex
+                                )
                             }
                         }
                     }
