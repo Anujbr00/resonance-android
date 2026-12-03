@@ -12,7 +12,7 @@ The starter client defaults to `https://resonance.env.pm`. Self-hosting is not p
 | --- | --- | --- |
 | `POST` | `/api/v1/session/login` | Authenticate and obtain a bearer token. |
 | `POST` | `/api/v1/users/{username}/listens` | Submit a listen/scrobble. Requires scrobble permission. |
-| `GET` | `/api/v1/users/{username}/listens?limit=30` | Retrieve recent listens. |
+| `GET` | `/api/v1/users/{username}/listens?limit=30` | Retrieve privacy-visible recent listens. Anonymous reads require public history; per-listen private entries are excluded. |
 
 ## Authentication
 

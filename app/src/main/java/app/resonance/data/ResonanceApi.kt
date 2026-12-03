@@ -70,6 +70,21 @@ class ResonanceApi(
         )
     }
 
+    /** Current playback visible to this authenticated profile viewer. */
+    fun nowPlaying(token: String, username: String): JSONObject? {
+        return try {
+            getJson(token, "/api/v1/users/${username.encodePathSegment()}/nowplaying")
+        } catch (error: ApiException) {
+            if (error.statusCode == 404) null else throw error
+        }
+    }
+
+    fun searchUsers(token: String, query: String, limit: Int = 10): JSONObject =
+        getJson(
+            token,
+            "/api/v1/users/search?q=${query.encodeQuery()}&limit=${limit.coerceIn(1, 20)}"
+        )
+
     fun followers(token: String, username: String): JSONObject =
         getJson(token, "/api/v1/users/${username.encodePathSegment()}/followers")
 
@@ -147,6 +162,20 @@ class ResonanceApi(
         username: String,
         limit: Int = 30,
         cursor: String? = null
+    ): JSONObject = requestRecentListens(username, limit, cursor, token)
+
+    /** Fetches only public history by intentionally omitting caller credentials. */
+    fun publicRecentListens(
+        username: String,
+        limit: Int = 30,
+        cursor: String? = null
+    ): JSONObject = requestRecentListens(username, limit, cursor, token = null)
+
+    private fun requestRecentListens(
+        username: String,
+        limit: Int,
+        cursor: String?,
+        token: String?
     ): JSONObject {
         val query = buildString {
             append("limit=").append(limit.coerceIn(1, 200))
@@ -154,8 +183,13 @@ class ResonanceApi(
         }
         val request = Request.Builder()
             .url(endpoint("/api/v1/users/${username.encodePathSegment()}/listens?$query"))
-            .header("Authorization", "Bearer $token")
-            .get().build()
+            .get()
+            .apply {
+                if (!token.isNullOrBlank()) {
+                    header("Authorization", "Bearer $token")
+                }
+            }
+            .build()
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw ApiException(response.code, problemMessage(body))
