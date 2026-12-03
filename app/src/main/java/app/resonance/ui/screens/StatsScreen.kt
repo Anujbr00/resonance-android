@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.resonance.data.ResonanceApi
@@ -94,6 +95,7 @@ fun StatsScreen(
     store: SecureStore,
     username: String?,
     serverHost: String,
+    floatingBarBottomPadding: Dp,
     onRequestLogin: () -> Unit
 ) {
     var period by rememberSaveable { mutableStateOf("month") }
@@ -179,7 +181,12 @@ fun StatsScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 2.dp,
+                bottom = 28.dp + floatingBarBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {

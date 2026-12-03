@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.resonance.ui.NowPlaying
@@ -42,12 +43,13 @@ fun NowPlayingStrip(
     nowPlaying: NowPlaying,
     artwork: String?,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    floating: Boolean = false
 ) {
     val model = artwork ?: nowPlaying.artwork
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = if (floating) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(Modifier.clickable(onClick = onClick)) {
             val progress = if (nowPlaying.durationMs != null && nowPlaying.durationMs > 0L) {
@@ -108,7 +110,9 @@ fun NowPlayingStrip(
                     )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            if (!floating) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            }
         }
     }
 }

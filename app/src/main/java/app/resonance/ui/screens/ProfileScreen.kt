@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Share
@@ -77,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.resonance.BuildConfig
 import app.resonance.data.ResonanceApi
@@ -114,6 +117,11 @@ fun ProfileScreen(
     onAccentChange: (String) -> Unit,
     themeModeKey: String,
     onThemeModeChange: (String) -> Unit,
+    floatingNavigationBarEnabled: Boolean,
+    onFloatingNavigationBarChange: (Boolean) -> Unit,
+    floatingNavigationBarBlurEnabled: Boolean,
+    onFloatingNavigationBarBlurChange: (Boolean) -> Unit,
+    floatingBarBottomPadding: Dp,
     serverUrl: String,
     onServerChange: (String) -> Unit,
     onEnableDetection: () -> Unit,
@@ -170,7 +178,12 @@ fun ProfileScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 2.dp,
+                bottom = 28.dp + floatingBarBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -231,7 +244,11 @@ fun ProfileScreen(
                         themeModeKey = themeModeKey,
                         accentKey = accentKey,
                         onThemeModeChange = onThemeModeChange,
-                        onAccentClick = { showAccentSheet = true }
+                        onAccentClick = { showAccentSheet = true },
+                        floatingNavigationBarEnabled = floatingNavigationBarEnabled,
+                        onFloatingNavigationBarChange = onFloatingNavigationBarChange,
+                        floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
+                        onFloatingNavigationBarBlurChange = onFloatingNavigationBarBlurChange
                     )
                 }
                 item { AboutCard(serverHost) }
@@ -295,6 +312,7 @@ fun ProfileScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Slider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
                                 value = scrobbleThresholdPercent.toFloat(),
                                 onValueChange = { scrobbleThresholdPercent = it.roundToInt() },
                                 valueRange = 10f..100f,
@@ -368,7 +386,11 @@ fun ProfileScreen(
                         themeModeKey = themeModeKey,
                         accentKey = accentKey,
                         onThemeModeChange = onThemeModeChange,
-                        onAccentClick = { showAccentSheet = true }
+                        onAccentClick = { showAccentSheet = true },
+                        floatingNavigationBarEnabled = floatingNavigationBarEnabled,
+                        onFloatingNavigationBarChange = onFloatingNavigationBarChange,
+                        floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
+                        onFloatingNavigationBarBlurChange = onFloatingNavigationBarBlurChange
                     )
                 }
                 val privacyRows = listOfNotNull(
@@ -610,7 +632,11 @@ private fun AppearanceCard(
     themeModeKey: String,
     accentKey: String,
     onThemeModeChange: (String) -> Unit,
-    onAccentClick: () -> Unit
+    onAccentClick: () -> Unit,
+    floatingNavigationBarEnabled: Boolean,
+    onFloatingNavigationBarChange: (Boolean) -> Unit,
+    floatingNavigationBarBlurEnabled: Boolean,
+    onFloatingNavigationBarBlurChange: (Boolean) -> Unit
 ) {
     val mode = ThemeMode.fromKey(themeModeKey)
     val accent = AccentOption.fromKey(accentKey)
@@ -692,6 +718,23 @@ private fun AppearanceCard(
                 modifier = Modifier.size(18.dp)
             )
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SwitchRow(
+            icon = Icons.Rounded.Navigation,
+            title = "Floating navigation bar",
+            subtitle = "Float the navigation bar above the bottom edge.",
+            checked = floatingNavigationBarEnabled,
+            onCheckedChange = onFloatingNavigationBarChange
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SwitchRow(
+            icon = Icons.Rounded.BlurOn,
+            title = "Translucent blur",
+            subtitle = "Blur and tint content behind the floating bar.",
+            checked = floatingNavigationBarBlurEnabled,
+            onCheckedChange = onFloatingNavigationBarBlurChange,
+            enabled = floatingNavigationBarEnabled
+        )
     }
 }
 
@@ -931,7 +974,8 @@ private fun SwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         Modifier
@@ -953,7 +997,11 @@ private fun SwitchRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
     }
 }
 

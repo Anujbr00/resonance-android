@@ -1,16 +1,19 @@
 package app.resonance.ui
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.History
@@ -36,6 +39,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -49,8 +53,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,6 +73,14 @@ import app.resonance.ui.screens.HistoryScreen
 import app.resonance.ui.screens.HomeScreen
 import app.resonance.ui.screens.ProfileScreen
 import app.resonance.ui.screens.StatsScreen
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -84,6 +98,76 @@ private val Destinations = listOf(
     Destination("History", Icons.Rounded.History, Icons.Outlined.History),
     Destination("Profile", Icons.Rounded.Person, Icons.Outlined.Person)
 )
+
+@Composable
+private fun RowScope.AppNavigationItems(selected: Int, onSelect: (Int) -> Unit) {
+    Destinations.forEachIndexed { index, destination ->
+        val active = selected == index
+        NavigationBarItem(
+            selected = active,
+            onClick = { onSelect(index) },
+            icon = {
+                Icon(
+                    imageVector = if (active) destination.selectedIcon else destination.unselectedIcon,
+                    contentDescription = destination.label
+                )
+            },
+            label = { Text(destination.label) },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = MaterialTheme.colorScheme.primary,
+                selectedTextColor = MaterialTheme.colorScheme.primary,
+                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        )
+    }
+}
+
+@Composable
+@OptIn(ExperimentalHazeApi::class)
+private fun FloatingMaterialPanel(
+    modifier: Modifier,
+    shape: RoundedCornerShape,
+    hazeState: HazeState,
+    blurEnabled: Boolean,
+    content: @Composable () -> Unit
+) {
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
+    val hazeStyle = remember(surface) {
+        HazeStyle(
+            backgroundColor = surface,
+            tint = HazeTint(surface.copy(alpha = 0.78f)),
+            blurRadius = 24.dp,
+            noiseFactor = 0f,
+            fallbackTint = HazeTint(surface.copy(alpha = 0.88f))
+        )
+    }
+
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .then(
+                if (blurEnabled) {
+                    Modifier.hazeEffect(state = hazeState, style = hazeStyle) {
+                        inputScale = HazeInputScale.Auto
+                    }
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
+        color = if (blurEnabled) Color.Transparent else surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = if (blurEnabled) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+        } else {
+            null
+        },
+        shadowElevation = if (blurEnabled) 6.dp else 4.dp,
+        content = content
+    )
+}
 
 @Composable
 fun ResonanceApp(
@@ -109,10 +193,22 @@ fun ResonanceApp(
     var profileRefreshKey by remember { mutableIntStateOf(0) }
     var showLogin by remember { mutableStateOf(false) }
     var pendingCount by remember { mutableIntStateOf(store.pendingCount()) }
+    var floatingNavigationBarEnabled by remember {
+        mutableStateOf(store.floatingNavigationBarEnabled())
+    }
+    var floatingNavigationBarBlurEnabled by remember {
+        mutableStateOf(store.floatingNavigationBarBlurEnabled())
+    }
 
     val nowPlaying = rememberNowPlaying()
     var nowPlayingArtwork by remember { mutableStateOf<String?>(null) }
     val detectionEnabled = detectionAccessGranted()
+    val hazeState = rememberHazeState()
+    val floatingBarBottomPadding = if (floatingNavigationBarEnabled) {
+        96.dp + if (nowPlaying != null) 72.dp else 0.dp
+    } else {
+        0.dp
+    }
 
     LaunchedEffect(username, profileRefreshKey) {
         val account = username
@@ -166,117 +262,163 @@ fun ResonanceApp(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            Column {
-                if (nowPlaying != null) {
-                    NowPlayingStrip(
-                        nowPlaying = nowPlaying,
-                        artwork = nowPlayingArtwork,
-                        onClick = { selected = 0 }
-                    )
-                }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                )
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    tonalElevation = 0.dp
-                ) {
-                    Destinations.forEachIndexed { index, destination ->
-                        val active = selected == index
-                        NavigationBarItem(
-                            selected = active,
-                            onClick = { selected = index },
-                            icon = {
-                                Icon(
-                                    imageVector = if (active) destination.selectedIcon else destination.unselectedIcon,
-                                    contentDescription = destination.label
-                                )
-                            },
-                            label = { Text(destination.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (!floatingNavigationBarEnabled) {
+                    Column {
+                        if (nowPlaying != null) {
+                            NowPlayingStrip(
+                                nowPlaying = nowPlaying,
+                                artwork = nowPlayingArtwork,
+                                onClick = { selected = 0 }
                             )
+                        }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                         )
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            tonalElevation = 0.dp
+                        ) {
+                            AppNavigationItems(selected) { selected = it }
+                        }
                     }
                 }
             }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .then(
+                        if (floatingNavigationBarEnabled && floatingNavigationBarBlurEnabled) {
+                            Modifier.hazeSource(hazeState)
+                        } else {
+                            Modifier
+                        }
+                    ),
+            ) {
+                when (selected) {
+                    0 -> HomeScreen(
+                        store = store,
+                        username = username,
+                        displayName = displayName,
+                        avatar = avatar,
+                        nowPlaying = nowPlaying,
+                        nowPlayingArtwork = nowPlayingArtwork,
+                        floatingBarBottomPadding = floatingBarBottomPadding,
+                        detectionEnabled = detectionEnabled,
+                        onEnableDetection = onEnableDetection,
+                        onRequestLogin = { showLogin = true },
+                        onOpenProfile = { selected = 3 },
+                        onOpenHistory = { selected = 2 },
+                        onOpenStats = { selected = 1 }
+                    )
+                    1 -> StatsScreen(
+                        store = store,
+                        username = username,
+                        serverHost = ResonanceServer.hostLabel(serverUrl),
+                        floatingBarBottomPadding = floatingBarBottomPadding,
+                        onRequestLogin = { showLogin = true }
+                    )
+                    2 -> HistoryScreen(
+                        store = store,
+                        username = username,
+                        floatingBarBottomPadding = floatingBarBottomPadding,
+                        onRequestLogin = { showLogin = true }
+                    )
+                    else -> ProfileScreen(
+                        store = store,
+                        username = username,
+                        displayName = displayName,
+                        avatar = avatar,
+                        profile = profile,
+                        profileLoading = profileLoading,
+                        pendingCount = pendingCount,
+                        detectionEnabled = detectionEnabled,
+                        accentKey = accentKey,
+                        onAccentChange = onAccentChange,
+                        themeModeKey = themeModeKey,
+                        onThemeModeChange = onThemeModeChange,
+                        floatingNavigationBarEnabled = floatingNavigationBarEnabled,
+                        onFloatingNavigationBarChange = {
+                            floatingNavigationBarEnabled = it
+                            store.setFloatingNavigationBarEnabled(it)
+                        },
+                        floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
+                        onFloatingNavigationBarBlurChange = {
+                            floatingNavigationBarBlurEnabled = it
+                            store.setFloatingNavigationBarBlurEnabled(it)
+                        },
+                        floatingBarBottomPadding = floatingBarBottomPadding,
+                        serverUrl = serverUrl,
+                        onServerChange = { url ->
+                            onServerChange(url)
+                            username = null
+                            displayName = null
+                            avatar = null
+                            profile = null
+                            profileLoading = false
+                            selected = 0
+                        },
+                        onEnableDetection = onEnableDetection,
+                        onOpenWebsite = onOpenWebsite,
+                        onRequestLogin = { showLogin = true },
+                        onRefreshProfile = { profileRefreshKey++ },
+                        onLogout = {
+                            onLogout()
+                            username = null
+                            displayName = null
+                            avatar = null
+                            profile = null
+                            selected = 0
+                        }
+                    )
+                }
+            }
         }
-    ) { innerPadding ->
-        Crossfade(
-            targetState = selected,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            animationSpec = tween(180),
-            label = "destination"
-        ) { index ->
-            when (index) {
-                0 -> HomeScreen(
-                    store = store,
-                    username = username,
-                    displayName = displayName,
-                    avatar = avatar,
-                    nowPlaying = nowPlaying,
-                    nowPlayingArtwork = nowPlayingArtwork,
-                    detectionEnabled = detectionEnabled,
-                    onEnableDetection = onEnableDetection,
-                    onRequestLogin = { showLogin = true },
-                    onOpenProfile = { selected = 3 },
-                    onOpenHistory = { selected = 2 },
-                    onOpenStats = { selected = 1 }
-                )
-                1 -> StatsScreen(
-                    store = store,
-                    username = username,
-                    serverHost = ResonanceServer.hostLabel(serverUrl),
-                    onRequestLogin = { showLogin = true }
-                )
-                2 -> HistoryScreen(
-                    store = store,
-                    username = username,
-                    onRequestLogin = { showLogin = true }
-                )
-                else -> ProfileScreen(
-                    store = store,
-                    username = username,
-                    displayName = displayName,
-                    avatar = avatar,
-                    profile = profile,
-                    profileLoading = profileLoading,
-                    pendingCount = pendingCount,
-                    detectionEnabled = detectionEnabled,
-                    accentKey = accentKey,
-                    onAccentChange = onAccentChange,
-                    themeModeKey = themeModeKey,
-                    onThemeModeChange = onThemeModeChange,
-                    serverUrl = serverUrl,
-                    onServerChange = { url ->
-                        onServerChange(url)
-                        username = null
-                        displayName = null
-                        avatar = null
-                        profile = null
-                        profileLoading = false
-                        selected = 0
-                    },
-                    onEnableDetection = onEnableDetection,
-                    onOpenWebsite = onOpenWebsite,
-                    onRequestLogin = { showLogin = true },
-                    onRefreshProfile = { profileRefreshKey++ },
-                    onLogout = {
-                        onLogout()
-                        username = null
-                        displayName = null
-                        avatar = null
-                        profile = null
-                        selected = 0
+
+        if (floatingNavigationBarEnabled) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (nowPlaying != null) {
+                    FloatingMaterialPanel(
+                        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        hazeState = hazeState,
+                        blurEnabled = floatingNavigationBarBlurEnabled
+                    ) {
+                        NowPlayingStrip(
+                            nowPlaying = nowPlaying,
+                            artwork = nowPlayingArtwork,
+                            onClick = { selected = 0 },
+                            floating = true
+                        )
                     }
-                )
+                }
+
+                FloatingMaterialPanel(
+                    modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    hazeState = hazeState,
+                    blurEnabled = floatingNavigationBarBlurEnabled
+                ) {
+                    NavigationBar(
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp
+                    ) {
+                        AppNavigationItems(selected) { selected = it }
+                    }
+                }
             }
         }
     }

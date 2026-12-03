@@ -46,6 +46,20 @@ class SecureStore(context: Context) {
         prefs.edit().putString("theme_mode", key).apply()
     }
 
+    fun floatingNavigationBarEnabled(): Boolean =
+        prefs.getBoolean("floating_navigation_bar_enabled", false)
+
+    fun setFloatingNavigationBarEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("floating_navigation_bar_enabled", enabled).apply()
+    }
+
+    fun floatingNavigationBarBlurEnabled(): Boolean =
+        prefs.getBoolean("floating_navigation_bar_blur_enabled", false)
+
+    fun setFloatingNavigationBarBlurEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("floating_navigation_bar_blur_enabled", enabled).apply()
+    }
+
     /** The saved self-hosted instance, or the build default when unset. */
     fun baseUrl(): String =
         prefs.getString("base_url", null)

@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
@@ -64,6 +65,7 @@ import org.json.JSONObject
 fun HistoryScreen(
     store: SecureStore,
     username: String?,
+    floatingBarBottomPadding: Dp,
     onRequestLogin: () -> Unit
 ) {
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -168,7 +170,12 @@ fun HistoryScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 2.dp,
+                bottom = 28.dp + floatingBarBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {

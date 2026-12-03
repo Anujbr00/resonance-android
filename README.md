@@ -16,6 +16,7 @@ The official Android app for [Resonance](https://resonance.env.pm). It automatic
 - Show recent listening history and listening statistics (API integration is upcoming).
 - Four sections: Home, Stats, History, Profile.
 - Dark charcoal UI with emerald-green accents.
+- Optional floating navigation and now-playing bars with translucent blur, both off by default.
 - History import stays on the Resonance website; the app links out instead of reimplementing Last.fm / ListenBrainz import.
 - No pause/skip controls: the app observes other players and does not control playback.
 - No self-hosting configuration in the current scope.

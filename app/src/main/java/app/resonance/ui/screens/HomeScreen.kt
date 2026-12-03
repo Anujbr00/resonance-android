@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.resonance.data.ResonanceApi
@@ -98,6 +99,7 @@ fun HomeScreen(
     avatar: String?,
     nowPlaying: NowPlaying?,
     nowPlayingArtwork: String?,
+    floatingBarBottomPadding: Dp,
     detectionEnabled: Boolean,
     onEnableDetection: () -> Unit,
     onRequestLogin: () -> Unit,
@@ -276,7 +278,12 @@ fun HomeScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 2.dp,
+                bottom = 28.dp + floatingBarBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
