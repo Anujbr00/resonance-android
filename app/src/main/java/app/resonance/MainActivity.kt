@@ -1,6 +1,10 @@
 package app.resonance
 
 import android.content.Intent
+import android.app.Activity
+import android.graphics.drawable.GradientDrawable
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.content.ComponentName
 import android.net.Uri
 import android.os.Bundle
@@ -11,6 +15,9 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.compose.AsyncImage
+import eightbitlab.com.blurview.BlurView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -145,6 +152,7 @@ private fun ResonanceApp(
     val tabs = listOf("Home", "Stats", "History", "Profile")
     val icons = listOf(Icons.Default.Home, Icons.Default.BarChart, Icons.Default.History, Icons.Default.Person)
     val context = androidx.compose.ui.platform.LocalContext.current
+    val blurRoot = LocalView.current.rootView.findViewById<ViewGroup>(android.R.id.content)
     var floatingNowPlaying by remember { mutableStateOf<org.json.JSONObject?>(null) }
     var floatingArtworkUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(username, floatingNowPlaying?.optString("artist"), floatingNowPlaying?.optString("track")) {
@@ -201,6 +209,27 @@ private fun ResonanceApp(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(28.dp))
         ) {
+            AndroidView(
+                modifier = Modifier.matchParentSize(),
+                factory = { viewContext ->
+                    BlurView(viewContext).apply {
+                        background = GradientDrawable().apply {
+                            setColor(android.graphics.Color.TRANSPARENT)
+                            cornerRadius = 28f * viewContext.resources.displayMetrics.density
+                        }
+                        outlineProvider = ViewOutlineProvider.BACKGROUND
+                        clipToOutline = true
+                        val root = blurRoot ?: (viewContext as? Activity)?.window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
+                        if (root != null) {
+                            setupWith(root)
+                                .setBlurRadius(20f)
+                                .setOverlayColor(android.graphics.Color.argb(105, 10, 15, 12))
+                        } else {
+                            setBackgroundColor(android.graphics.Color.argb(220, 12, 15, 13))
+                        }
+                    }
+                }
+            )
             Column(
                 Modifier.fillMaxWidth()
                     .background(Color(0x550D0D0D), RoundedCornerShape(28.dp))
