@@ -7,13 +7,32 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.net.URLEncoder
+import app.resonance.BuildConfig
+import app.resonance.data.ResonanceServer
 
 /** Native Resonance REST API client. */
 class ResonanceApi(
-    private val baseUrl: String = "https://resonance.env.pm",
+    private val baseUrl: String = ResonanceServer.baseUrl,
     private val client: OkHttpClient = sharedClient
 ) {
-    data class Session(val token: String, val username: String, val displayName: String?)
+    data class Session(
+        val token: String,
+        val username: String,
+        val displayName: String?,
+        val avatar: String?
+    )
+
+    data class Profile(
+        val username: String,
+        val displayName: String?,
+        val avatar: String?,
+        val createdAt: Long?,
+        val isAdmin: Boolean,
+        val scrobbleCount: Long?,
+        val privacyProfile: String?,
+        val privacyHistory: String?,
+        val privacyNowPlaying: String?
+    )
 
     fun login(username: String, password: String): Session {
         val json = JSONObject().put("username", username).put("password", password)
@@ -29,9 +48,26 @@ class ResonanceApi(
             return Session(
                 token = obj.getString("token"),
                 username = user.getString("username"),
-                displayName = user.optString("display_name").takeIf { it.isNotBlank() }
+                displayName = user.optString("display_name").cleanValue(),
+                avatar = user.optString("avatar").cleanImageValue()
             )
         }
+    }
+
+    /** Public profile header: identity, avatar and headline counts. */
+    fun profile(token: String, username: String): Profile {
+        val json = getJson(token, "/api/v1/users/${username.encodePathSegment()}/profile")
+        return Profile(
+            username = json.optString("username").ifBlank { username },
+            displayName = json.optString("display_name").cleanValue(),
+            avatar = json.optString("avatar").cleanImageValue(),
+            createdAt = json.optLong("created_at", 0L).takeIf { it > 0L },
+            isAdmin = json.optBoolean("is_admin", false),
+            scrobbleCount = if (json.has("scrobble_count")) json.optLong("scrobble_count", 0L) else null,
+            privacyProfile = json.optString("privacy_profile").cleanValue(),
+            privacyHistory = json.optString("privacy_history").cleanValue(),
+            privacyNowPlaying = json.optString("privacy_nowplaying").cleanValue()
+        )
     }
 
     fun logout(token: String, username: String) {
@@ -68,9 +104,18 @@ class ResonanceApi(
         }
     }
 
-    fun recentListens(token: String, username: String, limit: Int = 30): JSONObject {
+    fun recentListens(
+        token: String,
+        username: String,
+        limit: Int = 30,
+        cursor: String? = null
+    ): JSONObject {
+        val query = buildString {
+            append("limit=").append(limit.coerceIn(1, 200))
+            if (!cursor.isNullOrBlank()) append("&cursor=").append(cursor.encodeQuery())
+        }
         val request = Request.Builder()
-            .url(endpoint("/api/v1/users/${username.encodePathSegment()}/listens?limit=${limit.coerceIn(1, 200)}"))
+            .url(endpoint("/api/v1/users/${username.encodePathSegment()}/listens?$query"))
             .header("Authorization", "Bearer $token")
             .get().build()
         client.newCall(request).execute().use { response ->
@@ -93,9 +138,28 @@ class ResonanceApi(
     }
 
     /** Audra v2 track recommendations. */
-    fun recommendations(token: String, username: String, limit: Int = 30, refresh: Boolean = false): JSONObject {
-        val query = "limit=${limit.coerceIn(1, 100)}&refresh=$refresh"
-        return getJson(token, "/api/v1/users/${username.encodePathSegment()}/recommendations?$query")
+    fun recommendations(
+        token: String,
+        username: String,
+        limit: Int = 30,
+        offset: Int = 0,
+        refresh: Boolean = false
+    ): JSONObject {
+        val query = buildString {
+            append("limit=").append(limit.coerceIn(1, 100))
+            append("&offset=").append(offset.coerceAtLeast(0))
+            append("&refresh=").append(refresh)
+        }
+        val request = Request.Builder()
+            .url(endpoint("/api/v1/users/${username.encodePathSegment()}/recommendations?$query"))
+            .header("Authorization", "Bearer $token")
+            .header("Cache-Control", "no-cache")
+            .get().build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, problemMessage(body))
+            return JSONObject(body)
+        }
     }
 
     /** Publishes live playback presence to the account's website/profile. */
@@ -129,11 +193,18 @@ class ResonanceApi(
         val fromResonance = runCatching {
             val result = getJson(token, "/api/v1/metadata/artwork?$query")
             val nested = result.optJSONObject("data") ?: result.optJSONObject("artwork")
-            listOf("cover", "cover_url", "coverUrl", "artwork_url", "artworkUrl", "url", "image")
-                .firstNotNullOfOrNull { key ->
-                    (result.opt(key) as? String)?.takeIf { it.startsWith("http", true) && it != "null" }
-                        ?: (nested?.opt(key) as? String)?.takeIf { it.startsWith("http", true) && it != "null" }
-                }
+            sequenceOf(
+                result.opt("cover"),
+                result.opt("artist_image"),
+                result.opt("artwork"),
+                nested?.opt("cover"),
+                nested?.opt("artist_image"),
+                nested?.opt("artwork"),
+                result.opt("cover_url"),
+                result.opt("artwork_url"),
+                result.opt("url"),
+                result.opt("image")
+            ).firstNotNullOfOrNull(::imageUrl)
         }.getOrNull()
         if (!fromResonance.isNullOrBlank()) return fromResonance
         return runCatching {
@@ -161,6 +232,20 @@ class ResonanceApi(
             }
         }.getOrNull()
     }
+
+    /** Handles both plain URL strings and the `{ "url": ... }` objects the API returns. */
+    private fun imageUrl(value: Any?): String? = when (value) {
+        is String -> value.trim().takeIf { it.startsWith("http", true) && it != "null" }
+        is JSONObject -> sequenceOf("url", "src", "image", "cover_url", "artwork_url")
+            .firstNotNullOfOrNull { key -> imageUrl(value.opt(key)) }
+        else -> null
+    }
+
+    private fun String.cleanValue(): String? =
+        takeIf { it.isNotBlank() && it != "null" }
+
+    private fun String.cleanImageValue(): String? =
+        takeIf { it.startsWith("data:image/") || it.startsWith("http", true) }
 
     private fun String.normalizedForMatch(): String =
         lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")

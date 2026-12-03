@@ -6,7 +6,9 @@ import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Encrypted local storage for the session and pending scrobbles. */
+private val QUEUE_LOCK = Any()
+
+/** Encrypted local storage for the session, profile identity and pending scrobbles. */
 class SecureStore(context: Context) {
     private val prefs = EncryptedSharedPreferences.create(
         context,
@@ -16,12 +18,59 @@ class SecureStore(context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
 
-    fun saveSession(token: String, username: String) {
-        prefs.edit().putString("token", token).putString("username", username).apply()
+    fun saveSession(token: String, username: String, displayName: String?, avatar: String?) {
+        prefs.edit()
+            .putString("token", token)
+            .putString("username", username)
+            .putString("display_name", displayName)
+            .putString("avatar", avatar)
+            .apply()
     }
+
     fun token(): String? = prefs.getString("token", null)
     fun username(): String? = prefs.getString("username", null)
-    fun clearSession() { prefs.edit().remove("token").remove("username").apply() }
+    fun displayName(): String? = prefs.getString("display_name", null)
+    fun avatar(): String? = prefs.getString("avatar", null)
+
+    /** Device-wide accent choice, stored as an [AccentOption] key in the UI layer. */
+    fun accentKey(): String? = prefs.getString("accent_key", null)
+
+    fun setAccentKey(key: String) {
+        prefs.edit().putString("accent_key", key).apply()
+    }
+
+    /** Device-wide light/dark choice; null means follow the system. */
+    fun themeModeKey(): String? = prefs.getString("theme_mode", null)
+
+    fun setThemeModeKey(key: String) {
+        prefs.edit().putString("theme_mode", key).apply()
+    }
+
+    /** The saved self-hosted instance, or the build default when unset. */
+    fun baseUrl(): String =
+        prefs.getString("base_url", null)
+            ?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            ?: ResonanceServer.defaultBaseUrl
+
+    fun setBaseUrl(url: String) {
+        prefs.edit().putString("base_url", url.trimEnd('/')).apply()
+    }
+
+    fun updateIdentity(displayName: String?, avatar: String?) {
+        prefs.edit()
+            .putString("display_name", displayName)
+            .putString("avatar", avatar)
+            .apply()
+    }
+
+    fun clearSession() {
+        prefs.edit()
+            .remove("token")
+            .remove("username")
+            .remove("display_name")
+            .remove("avatar")
+            .apply()
+    }
 
     /** Live listening presence is opt-in and scoped to the signed-in account. */
     fun shareNowPlaying(): Boolean {
@@ -93,6 +142,17 @@ class SecureStore(context: Context) {
     fun cachedRecommendations(username: String): JSONObject? =
         prefs.getString("recommendations_$username", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
+    /**
+     * Position in the ranked recommendation catalog, persisted per account.
+     * -1 means the account has never rotated, so the first launch starts at 0.
+     */
+    fun recommendationOffset(username: String): Int =
+        prefs.getInt("recommendations_offset_$username", -1)
+
+    fun setRecommendationOffset(username: String, offset: Int) {
+        prefs.edit().putInt("recommendations_offset_$username", offset).apply()
+    }
+
     fun saveRecommendations(username: String, value: JSONObject) {
         prefs.edit()
             .putString("recommendations_$username", value.toString())
@@ -109,9 +169,13 @@ class SecureStore(context: Context) {
     fun cachedHistory(username: String): JSONArray? =
         prefs.getString("history_$username", null)?.let { runCatching { JSONArray(it) }.getOrNull() }
 
-    fun saveHistory(username: String, items: JSONArray) {
+    fun cachedHistoryNextCursor(username: String): String? =
+        prefs.getString("history_cursor_$username", null)?.takeIf { it.isNotBlank() }
+
+    fun saveHistory(username: String, items: JSONArray, nextCursor: String? = null) {
         prefs.edit()
             .putString("history_$username", items.toString())
+            .putString("history_cursor_$username", nextCursor)
             .putLong("history_time_$username", System.currentTimeMillis())
             .apply()
     }
@@ -121,32 +185,52 @@ class SecureStore(context: Context) {
         return if (savedAt <= 0L) Long.MAX_VALUE else (System.currentTimeMillis() - savedAt).coerceAtLeast(0L)
     }
 
+    /**
+     * Pending listens are scoped to the account that detected them. Switching
+     * accounts can never upload one listener's queue to another account.
+     */
     @Synchronized fun enqueue(
         artist: String, track: String, album: String?, listenedAt: String,
         source: String, durationMs: Long? = null
     ) {
-        val queue = JSONArray(prefs.getString("queue", "[]"))
-        val id = "$source|$artist|$track|$listenedAt"
-        for (i in 0 until queue.length()) if (queue.getJSONObject(i).optString("id") == id) return
-        val item = JSONObject()
-            .put("id", id)
-            .put("artist", artist)
-            .put("track", track)
-            .put("album", album ?: JSONObject.NULL)
-            .put("listened_at", listenedAt)
-        if (durationMs != null && durationMs > 0L) item.put("duration_ms", durationMs)
-        queue.put(item)
-        prefs.edit().putString("queue", queue.toString()).apply()
+        val key = queueKey() ?: return
+        synchronized(QUEUE_LOCK) {
+            val queue = JSONArray(prefs.getString(key, "[]"))
+            val id = "$source|$artist|$track|$listenedAt"
+            for (i in 0 until queue.length()) if (queue.getJSONObject(i).optString("id") == id) return
+            val item = JSONObject()
+                .put("id", id)
+                .put("artist", artist)
+                .put("track", track)
+                .put("album", album ?: JSONObject.NULL)
+                .put("listened_at", listenedAt)
+            if (durationMs != null && durationMs > 0L) item.put("duration_ms", durationMs)
+            queue.put(item)
+            prefs.edit().putString(key, queue.toString()).apply()
+        }
     }
 
-    @Synchronized fun pending(): JSONArray = JSONArray(prefs.getString("queue", "[]"))
-    @Synchronized fun remove(id: String) {
-        val old = pending()
-        val next = JSONArray()
-        for (i in 0 until old.length()) {
-            val item = old.getJSONObject(i)
-            if (item.optString("id") != id) next.put(item)
+    @Synchronized fun pending(): JSONArray {
+        val key = queueKey() ?: return JSONArray()
+        return synchronized(QUEUE_LOCK) {
+            JSONArray(prefs.getString(key, "[]"))
         }
-        prefs.edit().putString("queue", next.toString()).apply()
     }
+
+    @Synchronized fun remove(id: String) {
+        val key = queueKey() ?: return
+        synchronized(QUEUE_LOCK) {
+            val old = JSONArray(prefs.getString(key, "[]"))
+            val next = JSONArray()
+            for (i in 0 until old.length()) {
+                val item = old.getJSONObject(i)
+                if (item.optString("id") != id) next.put(item)
+            }
+            prefs.edit().putString(key, next.toString()).apply()
+        }
+    }
+
+    fun pendingCount(): Int = pending().length()
+
+    private fun queueKey(): String? = username()?.let { "queue_$it" }
 }

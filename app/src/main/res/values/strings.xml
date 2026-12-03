@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Resonance</string>
+    <string name="detection_service_label">Resonance music detection</string>
+</resources>

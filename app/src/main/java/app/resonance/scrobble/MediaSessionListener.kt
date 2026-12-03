@@ -262,13 +262,23 @@ class MediaSessionListener : NotificationListenerService() {
         val store = SecureStore(applicationContext)
         if (store.token().isNullOrBlank() || store.username().isNullOrBlank()) return@Runnable
         val listenedAt = Instant.ofEpochMilli(firstSeenWallTimeMs).toString()
+        val username = store.username() ?: return@Runnable
         store.enqueue(currentArtist, currentTitle, currentAlbum, listenedAt, currentSource, currentDurationMs)
         queued = true
         val request = OneTimeWorkRequestBuilder<ScrobbleWorker>()
+            .setConstraints(
+                androidx.work.Constraints.Builder()
+                    .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                    .build()
+            )
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(applicationContext)
-            .enqueueUniqueWork("resonance-scrobble-queue", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            .enqueueUniqueWork(
+                "resonance-scrobble-queue-$username",
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                request
+            )
     }
 
     override fun onDestroy() {

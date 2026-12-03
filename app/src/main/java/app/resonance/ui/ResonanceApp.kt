@@ -1,0 +1,420 @@
+package app.resonance.ui
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import app.resonance.data.ResonanceApi
+import app.resonance.data.ResonanceServer
+import app.resonance.data.SecureStore
+import app.resonance.ui.components.InlineMessage
+import app.resonance.ui.components.NowPlayingStrip
+import app.resonance.ui.components.Wordmark
+import app.resonance.ui.screens.HistoryScreen
+import app.resonance.ui.screens.HomeScreen
+import app.resonance.ui.screens.ProfileScreen
+import app.resonance.ui.screens.StatsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class Destination(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+private val Destinations = listOf(
+    Destination("Home", Icons.Rounded.Home, Icons.Outlined.Home),
+    Destination("Stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart),
+    Destination("History", Icons.Rounded.History, Icons.Outlined.History),
+    Destination("Profile", Icons.Rounded.Person, Icons.Outlined.Person)
+)
+
+@Composable
+fun ResonanceApp(
+    store: SecureStore,
+    accentKey: String,
+    onAccentChange: (String) -> Unit,
+    themeModeKey: String,
+    onThemeModeChange: (String) -> Unit,
+    serverUrl: String,
+    onServerChange: (String) -> Unit,
+    detectionAccessGranted: () -> Boolean,
+    onLogin: (String, String, (Result<ResonanceApi.Session>) -> Unit) -> Unit,
+    onLogout: () -> Unit,
+    onEnableDetection: () -> Unit,
+    onOpenWebsite: () -> Unit
+) {
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    var username by remember { mutableStateOf(store.username()) }
+    var displayName by remember { mutableStateOf(store.displayName()) }
+    var avatar by remember { mutableStateOf(store.avatar()) }
+    var profile by remember { mutableStateOf<ResonanceApi.Profile?>(null) }
+    var profileLoading by remember { mutableStateOf(false) }
+    var profileRefreshKey by remember { mutableIntStateOf(0) }
+    var showLogin by remember { mutableStateOf(false) }
+    var pendingCount by remember { mutableIntStateOf(store.pendingCount()) }
+
+    val nowPlaying = rememberNowPlaying()
+    var nowPlayingArtwork by remember { mutableStateOf<String?>(null) }
+    val detectionEnabled = detectionAccessGranted()
+
+    LaunchedEffect(username, profileRefreshKey) {
+        val account = username
+        val token = store.token()
+        if (account == null || token == null) {
+            profile = null
+            profileLoading = false
+            return@LaunchedEffect
+        }
+        profileLoading = true
+        val result = withContext(Dispatchers.IO) {
+            runCatching { ResonanceApi().profile(token, account) }
+        }
+        result.onSuccess { fresh ->
+            profile = fresh
+            displayName = fresh.displayName
+            avatar = fresh.avatar
+            store.updateIdentity(fresh.displayName, fresh.avatar)
+        }
+        profileLoading = false
+    }
+
+    LaunchedEffect(username) {
+        while (true) {
+            pendingCount = store.pendingCount()
+            delay(5_000L)
+        }
+    }
+
+    LaunchedEffect(username, nowPlaying?.key) {
+        val current = nowPlaying
+        val account = username
+        if (current == null || account == null) {
+            nowPlayingArtwork = null
+            return@LaunchedEffect
+        }
+        val cached = store.cachedArtworkUrls(account)[current.key]
+        if (!cached.isNullOrBlank()) {
+            nowPlayingArtwork = cached
+            return@LaunchedEffect
+        }
+        val token = store.token() ?: return@LaunchedEffect
+        val resolved = withContext(Dispatchers.IO) {
+            runCatching {
+                ResonanceApi().artwork(token, current.artist, current.track, current.album)
+            }.getOrNull()
+        }
+        if (!resolved.isNullOrBlank()) {
+            nowPlayingArtwork = resolved
+            store.saveArtworkUrls(account, mapOf(current.key to resolved))
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            Column {
+                if (nowPlaying != null) {
+                    NowPlayingStrip(
+                        nowPlaying = nowPlaying,
+                        artwork = nowPlayingArtwork,
+                        onClick = { selected = 0 }
+                    )
+                }
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp
+                ) {
+                    Destinations.forEachIndexed { index, destination ->
+                        val active = selected == index
+                        NavigationBarItem(
+                            selected = active,
+                            onClick = { selected = index },
+                            icon = {
+                                Icon(
+                                    imageVector = if (active) destination.selectedIcon else destination.unselectedIcon,
+                                    contentDescription = destination.label
+                                )
+                            },
+                            label = { Text(destination.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Crossfade(
+            targetState = selected,
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            animationSpec = tween(180),
+            label = "destination"
+        ) { index ->
+            when (index) {
+                0 -> HomeScreen(
+                    store = store,
+                    username = username,
+                    displayName = displayName,
+                    avatar = avatar,
+                    nowPlaying = nowPlaying,
+                    nowPlayingArtwork = nowPlayingArtwork,
+                    detectionEnabled = detectionEnabled,
+                    onEnableDetection = onEnableDetection,
+                    onRequestLogin = { showLogin = true },
+                    onOpenProfile = { selected = 3 },
+                    onOpenHistory = { selected = 2 },
+                    onOpenStats = { selected = 1 }
+                )
+                1 -> StatsScreen(
+                    store = store,
+                    username = username,
+                    serverHost = ResonanceServer.hostLabel(serverUrl),
+                    onRequestLogin = { showLogin = true }
+                )
+                2 -> HistoryScreen(
+                    store = store,
+                    username = username,
+                    onRequestLogin = { showLogin = true }
+                )
+                else -> ProfileScreen(
+                    store = store,
+                    username = username,
+                    displayName = displayName,
+                    avatar = avatar,
+                    profile = profile,
+                    profileLoading = profileLoading,
+                    pendingCount = pendingCount,
+                    detectionEnabled = detectionEnabled,
+                    accentKey = accentKey,
+                    onAccentChange = onAccentChange,
+                    themeModeKey = themeModeKey,
+                    onThemeModeChange = onThemeModeChange,
+                    serverUrl = serverUrl,
+                    onServerChange = { url ->
+                        onServerChange(url)
+                        username = null
+                        displayName = null
+                        avatar = null
+                        profile = null
+                        profileLoading = false
+                        selected = 0
+                    },
+                    onEnableDetection = onEnableDetection,
+                    onOpenWebsite = onOpenWebsite,
+                    onRequestLogin = { showLogin = true },
+                    onRefreshProfile = { profileRefreshKey++ },
+                    onLogout = {
+                        onLogout()
+                        username = null
+                        displayName = null
+                        avatar = null
+                        profile = null
+                        selected = 0
+                    }
+                )
+            }
+        }
+    }
+
+    if (showLogin) {
+        LoginSheet(
+            onDismiss = { showLogin = false },
+            onLogin = onLogin,
+            onLoggedIn = { session ->
+                username = session.username
+                displayName = session.displayName
+                avatar = session.avatar
+                showLogin = false
+                selected = 3
+            },
+            onOpenWebsite = onOpenWebsite
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LoginSheet(
+    onDismiss: () -> Unit,
+    onLogin: (String, String, (Result<ResonanceApi.Session>) -> Unit) -> Unit,
+    onLoggedIn: (ResonanceApi.Session) -> Unit,
+    onOpenWebsite: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+
+    fun submit() {
+        if (busy || username.isBlank() || password.isBlank()) return
+        busy = true
+        error = null
+        onLogin(username.trim(), password) { result ->
+            busy = false
+            result.onSuccess { session ->
+                password = ""
+                onLoggedIn(session)
+            }.onFailure {
+                error = it.message ?: "Unable to sign in"
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(280L)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!busy) onDismiss() },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Wordmark()
+            Text("Welcome back", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "Sign in to sync your listening history, stats and recommendations.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it; error = null },
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                label = { Text("Username") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next
+                )
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it; error = null },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Password") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                visualTransformation = if (passwordVisible) VisualTransformation.None
+                else PasswordVisualTransformation(),
+                leadingIcon = null,
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(
+                            if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() })
+            )
+            if (error != null) {
+                InlineMessage(error ?: "", error = true)
+            }
+            Button(
+                onClick = { submit() },
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                enabled = !busy && username.isNotBlank() && password.isNotBlank()
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.padding(vertical = 2.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Sign in", modifier = Modifier.padding(vertical = 3.dp))
+                }
+            }
+            TextButton(
+                onClick = onOpenWebsite,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Text("Create an account on ${ResonanceServer.hostLabel()}")
+            }
+        }
+    }
+}

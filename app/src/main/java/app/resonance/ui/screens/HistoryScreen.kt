@@ -1,0 +1,328 @@
+package app.resonance.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.resonance.data.ResonanceApi
+import app.resonance.data.SecureStore
+import app.resonance.ui.ArtworkTarget
+import app.resonance.ui.artworkKey
+import app.resonance.ui.components.DestinationTitle
+import app.resonance.ui.components.EmptyState
+import app.resonance.ui.components.InlineMessage
+import app.resonance.ui.components.PageLoading
+import app.resonance.ui.components.ResonanceCard
+import app.resonance.ui.components.StatusPill
+import app.resonance.ui.components.TrackRow
+import app.resonance.ui.components.dayHeader
+import app.resonance.ui.components.formatListenTime
+import app.resonance.ui.resolveArtwork
+import app.resonance.ui.toArtworkTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HistoryScreen(
+    store: SecureStore,
+    username: String?,
+    onRequestLogin: () -> Unit
+) {
+    var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var nextCursor by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var moreError by remember { mutableStateOf<String?>(null) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    var artworkUrls by remember(username) {
+        mutableStateOf(username?.let(store::cachedArtworkUrls) ?: emptyMap())
+    }
+    val scope = rememberCoroutineScope()
+
+    val retry: () -> Unit = {
+        refreshing = true
+        refreshKey++
+    }
+
+    fun loadMore() {
+        val account = username ?: return
+        val cursor = nextCursor ?: return
+        if (loadingMore) return
+        loadingMore = true
+        moreError = null
+        scope.launch {
+            val token = store.token()
+            if (token == null) {
+                loadingMore = false
+                return@launch
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ResonanceApi().recentListens(token, account, 60, cursor) }
+            }
+            result.onSuccess { page ->
+                val pageItems = page.optJSONArray("items")?.objects() ?: emptyList()
+                val merged = (items + pageItems).distinctBy(::listenKey)
+                items = merged
+                nextCursor = page.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" }
+                store.saveHistory(account, JSONArray(merged), nextCursor)
+            }.onFailure {
+                moreError = it.message ?: "Unable to load older listens"
+            }
+            loadingMore = false
+        }
+    }
+
+    LaunchedEffect(username, refreshKey) {
+        val token = store.token()
+        if (username == null || token == null) {
+            items = emptyList()
+            nextCursor = null
+            loading = false
+            refreshing = false
+            return@LaunchedEffect
+        }
+        if (items.isEmpty()) {
+            val cached = store.cachedHistory(username)
+            if (cached != null) {
+                items = cached.objects()
+                nextCursor = store.cachedHistoryNextCursor(username)
+            }
+        }
+        loading = true
+        error = null
+        moreError = null
+        val result = withContext(Dispatchers.IO) {
+            runCatching { ResonanceApi().recentListens(token, username, 60) }
+        }
+        result.onSuccess { page ->
+            items = page.optJSONArray("items")?.objects() ?: emptyList()
+            nextCursor = page.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" }
+            store.saveHistory(username, JSONArray(items), nextCursor)
+        }.onFailure {
+            error = it.message ?: "Unable to load your listening history"
+        }
+        loading = false
+        refreshing = false
+    }
+
+    val groups = remember(items) {
+        items.groupBy { dayHeader(it.optString("listened_at")) }
+    }
+    val artworkTargets = remember(items) {
+        items.mapNotNull { it.toArtworkTarget() }
+    }
+
+    LaunchedEffect(username, artworkTargets) {
+        val account = username ?: return@LaunchedEffect
+        artworkUrls = artworkUrls + store.cachedArtworkUrls(account)
+        val loaded = resolveArtwork(store, account, artworkTargets, maxFetches = 24)
+        if (loaded.isNotEmpty()) {
+            artworkUrls = artworkUrls + loaded
+        }
+    }
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = retry,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                DestinationTitle(
+                    title = "History",
+                    subtitle = "Every listen, in order.",
+                    trailing = {
+                        if (items.isNotEmpty()) {
+                            StatusPill("${items.size} loaded")
+                        }
+                    }
+                )
+            }
+            if (loading && items.isNotEmpty()) {
+                item {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
+            }
+            if (error != null && items.isNotEmpty()) {
+                item { InlineMessage("Couldn't refresh. Showing your saved history.", error = true) }
+            }
+
+            when {
+                username == null -> item {
+                    EmptyState(
+                        icon = Icons.Rounded.History,
+                        title = "Your listening history lives here",
+                        body = "Connect your Resonance account to see every track, grouped by the day you played it.",
+                        actionLabel = "Connect account",
+                        onAction = onRequestLogin
+                    )
+                }
+                items.isEmpty() && loading -> item { PageLoading("Loading your listening history") }
+                items.isEmpty() -> item {
+                    EmptyState(
+                        icon = Icons.Rounded.CloudOff,
+                        title = if (error == null) "No listens yet" else "Couldn't load history",
+                        body = error
+                            ?: "Start playing music with detection enabled and your listens will appear here.",
+                        actionLabel = if (error == null) null else "Try again",
+                        onAction = if (error == null) null else retry
+                    )
+                }
+                else -> {
+                    groups.entries.forEachIndexed { groupIndex, (label, groupItems) ->
+                        item(key = "date-$groupIndex-$label") {
+                            DateHeader(label)
+                        }
+                        item(key = "listen-group-$groupIndex-$label") {
+                            ResonanceCard(
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 3.dp),
+                                verticalArrangement = Arrangement.Top
+                            ) {
+                                groupItems.forEachIndexed { index, item ->
+                                    val artist = item.optString("artist", "Unknown artist")
+                                    val track = item.optString("track", "Unknown track")
+                                    val album = item.optString("album").takeIf { it.isNotBlank() && it != "null" }
+                                    TrackRow(
+                                        track = track,
+                                        artist = artist,
+                                        album = album,
+                                        artwork = artworkUrls[artworkKey(artist, track)],
+                                        trailing = formatListenTime(item.optString("listened_at")),
+                                        showDivider = index < groupItems.lastIndex
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (moreError != null) {
+                        item { InlineMessage(moreError ?: "", error = true) }
+                    }
+                    item {
+                        LoadMoreFooter(
+                            hasMore = nextCursor != null,
+                            loading = loadingMore,
+                            onLoadMore = { loadMore() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateHeader(label: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 1.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.width(10.dp))
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+        )
+    }
+}
+
+@Composable
+private fun LoadMoreFooter(hasMore: Boolean, loading: Boolean, onLoadMore: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (hasMore) {
+            OutlinedButton(onClick = onLoadMore, enabled = !loading) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Loading")
+                } else {
+                    Text("Load older listens")
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "You're all caught up",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private fun JSONArray.objects(): List<JSONObject> =
+    (0 until length()).mapNotNull { optJSONObject(it) }
+
+private fun listenKey(item: JSONObject): String =
+    item.optString("id").ifBlank {
+        "${item.optString("artist")}|${item.optString("track")}|${item.optString("listened_at")}"
+    }

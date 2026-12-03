@@ -17,6 +17,7 @@ class ScrobbleWorker(context: Context, params: WorkerParameters) : Worker(contex
         val api = ResonanceApi()
         for (i in 0 until queue.length()) {
             val item: JSONObject = queue.getJSONObject(i)
+            val id = item.getString("id")
             try {
                 api.scrobble(
                     token, username, item.getString("artist"), item.getString("track"),
@@ -24,14 +25,19 @@ class ScrobbleWorker(context: Context, params: WorkerParameters) : Worker(contex
                     item.getString("listened_at"),
                     item.optLong("duration_ms").takeIf { it > 0L }
                 )
-                store.remove(item.getString("id"))
+                store.remove(id)
             } catch (_: IOException) {
                 return Result.retry()
             } catch (e: ResonanceApi.ApiException) {
-                return when {
-                    e.statusCode == 401 || e.statusCode == 403 -> Result.failure()
-                    e.statusCode == 429 || e.statusCode >= 500 -> Result.retry()
-                    else -> Result.failure()
+                when {
+                    // Session problems affect the whole queue; keep everything and
+                    // let the next sign-in re-schedule work.
+                    e.statusCode == 401 || e.statusCode == 403 -> return Result.failure()
+                    // Transient server pressure.
+                    e.statusCode == 408 || e.statusCode == 425 ||
+                        e.statusCode == 429 || e.statusCode >= 500 -> return Result.retry()
+                    // A permanently invalid listen must not wedge every listen behind it.
+                    else -> store.remove(id)
                 }
             }
         }
