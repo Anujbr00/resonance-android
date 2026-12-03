@@ -131,14 +131,15 @@ private fun FloatingMaterialPanel(
     shape: RoundedCornerShape,
     hazeState: HazeState,
     blurEnabled: Boolean,
+    blurRadiusDp: Int,
     content: @Composable () -> Unit
 ) {
     val surface = MaterialTheme.colorScheme.surfaceContainerLow
-    val hazeStyle = remember(surface) {
+    val hazeStyle = remember(surface, blurRadiusDp) {
         HazeStyle(
             backgroundColor = surface,
             tint = HazeTint(surface.copy(alpha = 0.12f)),
-            blurRadius = 32.dp,
+            blurRadius = blurRadiusDp.dp,
             noiseFactor = 0f,
             fallbackTint = HazeTint(surface.copy(alpha = 0.94f))
         )
@@ -198,6 +199,9 @@ fun ResonanceApp(
     }
     var floatingNavigationBarBlurEnabled by remember {
         mutableStateOf(store.floatingNavigationBarBlurEnabled())
+    }
+    var floatingNavigationBarBlurRadiusDp by remember {
+        mutableIntStateOf(store.floatingNavigationBarBlurRadiusDp())
     }
 
     val nowPlaying = rememberNowPlaying()
@@ -352,6 +356,13 @@ fun ResonanceApp(
                             floatingNavigationBarBlurEnabled = it
                             store.setFloatingNavigationBarBlurEnabled(it)
                         },
+                        floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
+                        onFloatingNavigationBarBlurRadiusChange = {
+                            floatingNavigationBarBlurRadiusDp = it
+                        },
+                        onFloatingNavigationBarBlurRadiusChangeFinished = {
+                            store.setFloatingNavigationBarBlurRadiusDp(it)
+                        },
                         floatingBarBottomPadding = floatingBarBottomPadding,
                         serverUrl = serverUrl,
                         onServerChange = { url ->
@@ -393,7 +404,8 @@ fun ResonanceApp(
                     modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
                     hazeState = hazeState,
-                    blurEnabled = floatingNavigationBarBlurEnabled
+                    blurEnabled = floatingNavigationBarBlurEnabled,
+                    blurRadiusDp = floatingNavigationBarBlurRadiusDp
                 ) {
                     Column {
                         if (nowPlaying != null) {

@@ -121,6 +121,9 @@ fun ProfileScreen(
     onFloatingNavigationBarChange: (Boolean) -> Unit,
     floatingNavigationBarBlurEnabled: Boolean,
     onFloatingNavigationBarBlurChange: (Boolean) -> Unit,
+    floatingNavigationBarBlurRadiusDp: Int,
+    onFloatingNavigationBarBlurRadiusChange: (Int) -> Unit,
+    onFloatingNavigationBarBlurRadiusChangeFinished: (Int) -> Unit,
     floatingBarBottomPadding: Dp,
     serverUrl: String,
     onServerChange: (String) -> Unit,
@@ -248,7 +251,11 @@ fun ProfileScreen(
                         floatingNavigationBarEnabled = floatingNavigationBarEnabled,
                         onFloatingNavigationBarChange = onFloatingNavigationBarChange,
                         floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
-                        onFloatingNavigationBarBlurChange = onFloatingNavigationBarBlurChange
+                        onFloatingNavigationBarBlurChange = onFloatingNavigationBarBlurChange,
+                        floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
+                        onFloatingNavigationBarBlurRadiusChange = onFloatingNavigationBarBlurRadiusChange,
+                        onFloatingNavigationBarBlurRadiusChangeFinished =
+                            onFloatingNavigationBarBlurRadiusChangeFinished
                     )
                 }
                 item { AboutCard(serverHost) }
@@ -390,7 +397,11 @@ fun ProfileScreen(
                         floatingNavigationBarEnabled = floatingNavigationBarEnabled,
                         onFloatingNavigationBarChange = onFloatingNavigationBarChange,
                         floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
-                        onFloatingNavigationBarBlurChange = onFloatingNavigationBarBlurChange
+                        onFloatingNavigationBarBlurChange = onFloatingNavigationBarBlurChange,
+                        floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
+                        onFloatingNavigationBarBlurRadiusChange = onFloatingNavigationBarBlurRadiusChange,
+                        onFloatingNavigationBarBlurRadiusChangeFinished =
+                            onFloatingNavigationBarBlurRadiusChangeFinished
                     )
                 }
                 val privacyRows = listOfNotNull(
@@ -636,7 +647,10 @@ private fun AppearanceCard(
     floatingNavigationBarEnabled: Boolean,
     onFloatingNavigationBarChange: (Boolean) -> Unit,
     floatingNavigationBarBlurEnabled: Boolean,
-    onFloatingNavigationBarBlurChange: (Boolean) -> Unit
+    onFloatingNavigationBarBlurChange: (Boolean) -> Unit,
+    floatingNavigationBarBlurRadiusDp: Int,
+    onFloatingNavigationBarBlurRadiusChange: (Int) -> Unit,
+    onFloatingNavigationBarBlurRadiusChangeFinished: (Int) -> Unit
 ) {
     val mode = ThemeMode.fromKey(themeModeKey)
     val accent = AccentOption.fromKey(accentKey)
@@ -735,6 +749,36 @@ private fun AppearanceCard(
             onCheckedChange = onFloatingNavigationBarBlurChange,
             enabled = floatingNavigationBarEnabled
         )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Blur radius",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "$floatingNavigationBarBlurRadiusDp dp",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                value = floatingNavigationBarBlurRadiusDp.toFloat(),
+                onValueChange = { onFloatingNavigationBarBlurRadiusChange(it.roundToInt()) },
+                valueRange = 8f..48f,
+                steps = 19,
+                enabled = floatingNavigationBarEnabled && floatingNavigationBarBlurEnabled,
+                onValueChangeFinished = {
+                    onFloatingNavigationBarBlurRadiusChangeFinished(floatingNavigationBarBlurRadiusDp)
+                }
+            )
+        }
     }
 }
 
