@@ -2,7 +2,7 @@
 .gradle/
 build/
 .kotlin/
-
+./ruff_cache/
 # Local configuration file (sdk path, etc)
 local.properties
 
