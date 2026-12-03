@@ -58,6 +58,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -96,6 +97,7 @@ import app.resonance.ui.theme.Amber
 import app.resonance.ui.theme.LocalResonanceDarkTheme
 import app.resonance.ui.theme.ThemeMode
 import java.net.URLEncoder
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,6 +124,9 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     var shareNowPlaying by remember(username) { mutableStateOf(store.shareNowPlaying()) }
+    var scrobbleThresholdPercent by remember(username) {
+        mutableStateOf(store.scrobbleThresholdPercent())
+    }
     var savedMediaApps by remember(username) { mutableStateOf(store.selectedMediaPackages()) }
     var showMediaApps by remember { mutableStateOf(false) }
     var draftMediaApps by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -265,6 +270,40 @@ fun ProfileScreen(
                                 showMediaApps = true
                             }
                         )
+                        IndentedDivider()
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Scrobble after",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    "$scrobbleThresholdPercent%",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                "Percent of track played. Tracks with unknown duration use 4 minutes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = scrobbleThresholdPercent.toFloat(),
+                                onValueChange = { scrobbleThresholdPercent = it.roundToInt() },
+                                valueRange = 10f..100f,
+                                steps = 17,
+                                onValueChangeFinished = {
+                                    store.setScrobbleThresholdPercent(scrobbleThresholdPercent)
+                                }
+                            )
+                        }
                         IndentedDivider()
                         SwitchRow(
                             icon = Icons.Rounded.Share,

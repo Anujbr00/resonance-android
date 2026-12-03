@@ -28,7 +28,7 @@ The official Android app for [Resonance](https://resonance.env.pm). It automatic
 | Username/password login | Connected to native login endpoint; requires live testing |
 | Encrypted session storage | Implemented using AndroidX Security Crypto |
 | Media-session detection | Initial implementation; device testing required |
-| Listen eligibility threshold | Up to 4 minutes or half known duration; pause time excluded in current tracker |
+| Listen eligibility threshold | Configurable 10–100% of known track duration (50% default); unknown durations use 4 minutes |
 | Persistent local pending queue | Initial implementation |
 | Background submission and retry | Initial WorkManager implementation |
 | Recent history / Stats screens | UI placeholders; API binding not yet done |
@@ -46,7 +46,7 @@ The official Android app for [Resonance](https://resonance.env.pm). It automatic
 6. WorkManager submits it to `POST /api/v1/users/{name}/listens` using the session bearer token.
 7. The queue item is removed only after a successful server response.
 
-The initial threshold is `min(4 minutes, half the known track duration)`; unknown durations use four minutes. This is a provisional policy and should be aligned with the server/client ecosystem before release.
+The default threshold is 50% of a known track's duration and is configurable from 10% to 100% in Profile. Unknown durations use four minutes. Paused time is excluded.
 
 ## Resonance API
 

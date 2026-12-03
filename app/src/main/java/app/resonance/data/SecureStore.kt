@@ -83,6 +83,13 @@ class SecureStore(context: Context) {
         prefs.edit().putBoolean("share_now_playing_$user", enabled).apply()
     }
 
+    fun scrobbleThresholdPercent(): Int =
+        prefs.getInt("scrobble_threshold_percent", 50).coerceIn(10, 100)
+
+    fun setScrobbleThresholdPercent(percent: Int) {
+        prefs.edit().putInt("scrobble_threshold_percent", percent.coerceIn(10, 100)).apply()
+    }
+
     /** Null means the user has not configured a source filter yet (allow all apps). */
     fun selectedMediaPackages(): Set<String>? {
         if (!prefs.getBoolean("media_sources_configured", false)) return null
@@ -192,12 +199,16 @@ class SecureStore(context: Context) {
     @Synchronized fun enqueue(
         artist: String, track: String, album: String?, listenedAt: String,
         source: String, durationMs: Long? = null
-    ) {
-        val key = queueKey() ?: return
+    ): Boolean {
+        val key = queueKey() ?: return false
         synchronized(QUEUE_LOCK) {
             val queue = JSONArray(prefs.getString(key, "[]"))
             val id = "$source|$artist|$track|$listenedAt"
-            for (i in 0 until queue.length()) if (queue.getJSONObject(i).optString("id") == id) return
+            for (i in 0 until queue.length()) {
+                if (queue.getJSONObject(i).optString("id") == id) {
+                    return prefs.edit().putString(key, queue.toString()).commit()
+                }
+            }
             val item = JSONObject()
                 .put("id", id)
                 .put("artist", artist)
@@ -206,7 +217,7 @@ class SecureStore(context: Context) {
                 .put("listened_at", listenedAt)
             if (durationMs != null && durationMs > 0L) item.put("duration_ms", durationMs)
             queue.put(item)
-            prefs.edit().putString(key, queue.toString()).apply()
+            return prefs.edit().putString(key, queue.toString()).commit()
         }
     }
 
@@ -217,8 +228,8 @@ class SecureStore(context: Context) {
         }
     }
 
-    @Synchronized fun remove(id: String) {
-        val key = queueKey() ?: return
+    @Synchronized fun remove(id: String): Boolean {
+        val key = queueKey() ?: return false
         synchronized(QUEUE_LOCK) {
             val old = JSONArray(prefs.getString(key, "[]"))
             val next = JSONArray()
@@ -226,7 +237,7 @@ class SecureStore(context: Context) {
                 val item = old.getJSONObject(i)
                 if (item.optString("id") != id) next.put(item)
             }
-            prefs.edit().putString(key, next.toString()).apply()
+            return prefs.edit().putString(key, next.toString()).commit()
         }
     }
 

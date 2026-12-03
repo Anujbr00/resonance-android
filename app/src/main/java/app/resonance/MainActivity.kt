@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
+import app.resonance.data.ScrobbleWork
 import app.resonance.scrobble.MediaSessionListener
 import app.resonance.ui.LauncherIcon
 import app.resonance.ui.ResonanceApp
@@ -122,6 +123,9 @@ class MainActivity : ComponentActivity() {
                                     displayName = session.displayName,
                                     avatar = session.avatar
                                 )
+                                if (store.pendingCount() > 0) {
+                                    ScrobbleWork.enqueue(applicationContext, session.username)
+                                }
                             }
                             onResult(result)
                         }

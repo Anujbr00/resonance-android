@@ -1,6 +1,7 @@
 package app.resonance.data
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONObject
@@ -25,7 +26,10 @@ class ScrobbleWorker(context: Context, params: WorkerParameters) : Worker(contex
                     item.getString("listened_at"),
                     item.optLong("duration_ms").takeIf { it > 0L }
                 )
-                store.remove(id)
+                if (!store.remove(id)) {
+                    Log.e(TAG, "Listen succeeded remotely but queue removal could not be persisted")
+                    return Result.retry()
+                }
             } catch (_: IOException) {
                 return Result.retry()
             } catch (e: ResonanceApi.ApiException) {
@@ -36,11 +40,15 @@ class ScrobbleWorker(context: Context, params: WorkerParameters) : Worker(contex
                     // Transient server pressure.
                     e.statusCode == 408 || e.statusCode == 425 ||
                         e.statusCode == 429 || e.statusCode >= 500 -> return Result.retry()
-                    // A permanently invalid listen must not wedge every listen behind it.
-                    else -> store.remove(id)
+                    // Keep rejected listens instead of silently turning an API error into data loss.
+                    else -> Log.e(TAG, "Server rejected a queued listen with HTTP ${e.statusCode}")
                 }
             }
         }
         return Result.success()
+    }
+
+    companion object {
+        private const val TAG = "ScrobbleWorker"
     }
 }
