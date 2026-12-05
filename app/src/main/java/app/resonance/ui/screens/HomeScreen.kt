@@ -92,7 +92,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.LocalTime
 
 private data class ArtworkTarget(val artist: String, val track: String, val album: String?) {
     val key: String get() = "$artist|||$track"
@@ -329,7 +328,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 2.dp,
+                top = 4.dp,
                 bottom = 28.dp + floatingBarBottomPadding
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -525,10 +524,10 @@ private fun HomeHeader(
                 }
             }
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
         if (username != null) {
             Text(
-                text = greeting(),
+                text = "Listening",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -540,11 +539,11 @@ private fun HomeHeader(
             )
         } else {
             Text(
-                text = "Your listening,",
+                text = "Your listening archive",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(text = "remembered.", style = MaterialTheme.typography.displaySmall)
+            Text(text = "Every listen, kept", style = MaterialTheme.typography.displaySmall)
         }
     }
 }
@@ -553,17 +552,17 @@ private fun HomeHeader(
 private fun NowPlayingHero(nowPlaying: NowPlaying, artwork: String?) {
     ResonanceCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
         contentPadding = PaddingValues(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ArtworkImage(
                 model = artwork ?: nowPlaying.artwork,
                 contentDescription = "Now playing artwork",
-                modifier = Modifier.size(88.dp),
-                cornerRadius = 18.dp
+                modifier = Modifier.size(84.dp),
+                cornerRadius = 12.dp
             )
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Eyebrow("Now playing")
@@ -601,18 +600,18 @@ private fun NowPlayingHero(nowPlaying: NowPlaying, artwork: String?) {
 private fun DetectionPrompt(onEnableDetection: () -> Unit) {
     ResonanceCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        borderColor = Amber.copy(alpha = 0.32f),
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
         contentPadding = PaddingValues(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(Amber.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.GraphicEq, null, tint = Amber, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.GraphicEq, null, tint = Amber, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -678,20 +677,20 @@ private fun ListenerDisconnectedPrompt(
 private fun WelcomePanel(onRequestLogin: () -> Unit) {
     ResonanceCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-        contentPadding = PaddingValues(22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             Modifier
-                .size(60.dp)
-                .clip(RoundedCornerShape(19.dp))
+                .size(56.dp)
+                .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
         ) {
-            BrandMark(size = 34.dp, tint = MaterialTheme.colorScheme.primary)
+            BrandMark(size = 32.dp, tint = MaterialTheme.colorScheme.primary)
         }
-        Text("Every listen, kept.", style = MaterialTheme.typography.headlineMedium)
+        Text("Every listen, kept", style = MaterialTheme.typography.headlineMedium)
         Text(
             "Resonance is a private home for your listening history. Connect your account and this app will scrobble what you play, automatically.",
             style = MaterialTheme.typography.bodyMedium,
@@ -821,7 +820,7 @@ private fun RecommendationRow(
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(horizontal = 1.dp, vertical = 2.dp)
+        contentPadding = PaddingValues(vertical = 4.dp)
     ) {
         items(count = items.size) { index ->
             val item = items[index]
@@ -855,50 +854,52 @@ private fun RecommendationCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ArtworkImage(
                 model = artwork,
                 contentDescription = "Artwork for $track by $artist",
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                cornerRadius = 17.dp
+                cornerRadius = 8.dp
             )
-            Text(
-                text = track,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = track,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Match",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
                     formatScore(score),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary
                 )
             }
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(4.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth(score.toFloat())
-                        .height(3.dp)
+                        .height(4.dp)
                         .background(MaterialTheme.colorScheme.primary)
                 )
             }
@@ -909,24 +910,18 @@ private fun RecommendationCard(
 @Composable
 private fun FooterNote() {
     Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         BrandMark(size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             "Synced with ${ResonanceServer.hostLabel()}",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-}
-
-private fun greeting(): String = when (LocalTime.now().hour) {
-    in 5..11 -> "Good morning"
-    in 12..17 -> "Good afternoon"
-    else -> "Good evening"
 }
 
 private fun JSONArray.objects(limit: Int = Int.MAX_VALUE): List<JSONObject> =

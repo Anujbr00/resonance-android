@@ -235,7 +235,7 @@ fun HistoryScreen(
             item {
                 DestinationTitle(
                     title = "History",
-                    subtitle = "Every listen, in order."
+                    subtitle = "Every listen, in order"
                 )
             }
             if (loading && items.isNotEmpty()) {

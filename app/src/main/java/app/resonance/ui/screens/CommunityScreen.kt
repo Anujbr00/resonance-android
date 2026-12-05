@@ -168,7 +168,8 @@ fun CommunityScreen(
     store: SecureStore,
     username: String?,
     floatingBarBottomPadding: Dp,
-    onRequestLogin: () -> Unit
+    onRequestLogin: () -> Unit,
+    isActivePage: Boolean = true
 ) {
     if (username == null) {
         LazyColumn(
@@ -251,7 +252,7 @@ fun CommunityScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
-    BackHandler(enabled = page != CommunityPage.FEED) {
+    BackHandler(enabled = isActivePage && page != CommunityPage.FEED) {
         page = CommunityPage.FEED
     }
 
@@ -690,9 +691,9 @@ fun CommunityScreen(
             DestinationTitle(
                 title = title,
                 subtitle = when (page) {
-                    CommunityPage.FEED -> "A listening circle, in motion."
-                    CommunityPage.FOLLOWERS -> "People following your profile."
-                    CommunityPage.FRIENDS -> "People you follow who follow you back."
+                    CommunityPage.FEED -> "A listening circle, in motion"
+                    CommunityPage.FOLLOWERS -> "People following your profile"
+                    CommunityPage.FRIENDS -> "People you follow who follow you back"
                     CommunityPage.PROFILE -> "Listener profile · @$viewedUsername"
                 },
                 trailing = {
@@ -1772,7 +1773,7 @@ private fun PublicProfileHero(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            "NOW PLAYING",
+                            "Now playing",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF9DE5CE)
                         )
@@ -1966,7 +1967,7 @@ private fun PublicTopList(
                     }
                 }
                 if (isMatched) {
-                    ColorBadge("MATCH", accent)
+                    ColorBadge("Match", accent)
                 } else if (item.plays > 0L) {
                     ColorBadge("${formatCount(item.plays)} plays", accent)
                 }

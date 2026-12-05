@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -41,7 +42,6 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -106,6 +106,7 @@ import app.resonance.ui.components.formatCount
 import app.resonance.ui.components.memberSince
 import app.resonance.ui.theme.AccentOption
 import app.resonance.ui.theme.Amber
+import app.resonance.ui.theme.DockStyle
 import app.resonance.ui.theme.LocalResonanceDarkTheme
 import app.resonance.ui.theme.ThemeMode
 import java.net.URLEncoder
@@ -132,8 +133,8 @@ fun ProfileScreen(
     onThemeModeChange: (String) -> Unit,
     floatingNavigationBarEnabled: Boolean,
     onFloatingNavigationBarChange: (Boolean) -> Unit,
-    floatingNavigationBarBlurEnabled: Boolean,
-    onFloatingNavigationBarBlurChange: (Boolean) -> Unit,
+    dockStyleKey: String,
+    onDockStyleChange: (String) -> Unit,
     floatingNavigationBarBlurRadiusDp: Int,
     onFloatingNavigationBarBlurRadiusChange: (Int) -> Unit,
     onFloatingNavigationBarBlurRadiusChangeFinished: (Int) -> Unit,
@@ -229,7 +230,7 @@ fun ProfileScreen(
             item {
                 DestinationTitle(
                     title = "Profile",
-                    subtitle = if (username == null) "Connect your listening life." else "Your Resonance account."
+                    subtitle = if (username == null) "Connect your listening archive" else "Your Resonance account"
                 )
             }
 
@@ -288,8 +289,8 @@ fun ProfileScreen(
                         onAccentClick = { showAccentSheet = true },
                         floatingNavigationBarEnabled = floatingNavigationBarEnabled,
                         onFloatingNavigationBarChange = onFloatingNavigationBarChange,
-                        floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
-                        onFloatingNavigationBarBlurChange = onFloatingNavigationBarBlurChange,
+                        dockStyleKey = dockStyleKey,
+                        onDockStyleChange = onDockStyleChange,
                         floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
                         onFloatingNavigationBarBlurRadiusChange = onFloatingNavigationBarBlurRadiusChange,
                         onFloatingNavigationBarBlurRadiusChangeFinished =
@@ -440,7 +441,7 @@ fun ProfileScreen(
                         )
                         IndentedDivider()
                         SettingRow(
-                            icon = Icons.Rounded.Logout,
+                            icon = Icons.AutoMirrored.Rounded.Logout,
                             title = "Sign out",
                             subtitle = "Remove this session from the device",
                             tint = MaterialTheme.colorScheme.error,
@@ -457,8 +458,8 @@ fun ProfileScreen(
                         onAccentClick = { showAccentSheet = true },
                         floatingNavigationBarEnabled = floatingNavigationBarEnabled,
                         onFloatingNavigationBarChange = onFloatingNavigationBarChange,
-                        floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
-                        onFloatingNavigationBarBlurChange = onFloatingNavigationBarBlurChange,
+                        dockStyleKey = dockStyleKey,
+                        onDockStyleChange = onDockStyleChange,
                         floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
                         onFloatingNavigationBarBlurRadiusChange = onFloatingNavigationBarBlurRadiusChange,
                         onFloatingNavigationBarBlurRadiusChangeFinished =
@@ -533,7 +534,7 @@ fun ProfileScreen(
     if (showLogoutConfirm) {
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
-            icon = { Icon(Icons.Rounded.Logout, null, tint = MaterialTheme.colorScheme.error) },
+            icon = { Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = MaterialTheme.colorScheme.error) },
             title = { Text("Sign out?") },
             text = {
                 Text(
@@ -748,14 +749,16 @@ private fun AppearanceCard(
     onAccentClick: () -> Unit,
     floatingNavigationBarEnabled: Boolean,
     onFloatingNavigationBarChange: (Boolean) -> Unit,
-    floatingNavigationBarBlurEnabled: Boolean,
-    onFloatingNavigationBarBlurChange: (Boolean) -> Unit,
+    dockStyleKey: String,
+    onDockStyleChange: (String) -> Unit,
     floatingNavigationBarBlurRadiusDp: Int,
     onFloatingNavigationBarBlurRadiusChange: (Int) -> Unit,
     onFloatingNavigationBarBlurRadiusChangeFinished: (Int) -> Unit
 ) {
     val mode = ThemeMode.fromKey(themeModeKey)
     val accent = AccentOption.fromKey(accentKey)
+    val dockStyle = DockStyle.fromKey(dockStyleKey)
+    val blurEnabled = dockStyle != DockStyle.Solid
     ResonanceCard(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -837,20 +840,52 @@ private fun AppearanceCard(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SwitchRow(
             icon = Icons.Rounded.Navigation,
-            title = "Floating navigation bar",
-            subtitle = "Float the navigation bar above the bottom edge.",
+            title = "Floating dock",
+            subtitle = "Float the navigation dock above the bottom edge",
             checked = floatingNavigationBarEnabled,
             onCheckedChange = onFloatingNavigationBarChange
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SwitchRow(
-            icon = Icons.Rounded.BlurOn,
-            title = "Translucent blur",
-            subtitle = "Blur and tint content behind the floating bar.",
-            checked = floatingNavigationBarBlurEnabled,
-            onCheckedChange = onFloatingNavigationBarBlurChange,
-            enabled = floatingNavigationBarEnabled
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Rounded.BlurOn, MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Dock material", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    dockStyle.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            DockStyle.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option.key == dockStyle.key,
+                    onClick = { onDockStyleChange(option.key) },
+                    enabled = floatingNavigationBarEnabled,
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = DockStyle.entries.size
+                    ),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        activeContentColor = MaterialTheme.colorScheme.primary,
+                        activeBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    label = {
+                        Text(
+                            option.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+            }
+        }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -865,7 +900,7 @@ private fun AppearanceCard(
                 )
                 Text(
                     "$floatingNavigationBarBlurRadiusDp dp",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -874,7 +909,7 @@ private fun AppearanceCard(
                 value = floatingNavigationBarBlurRadiusDp.toFloat(),
                 onValueChange = { onFloatingNavigationBarBlurRadiusChange(it.roundToInt()) },
                 valueRange = 8f..48f,
-                enabled = floatingNavigationBarEnabled && floatingNavigationBarBlurEnabled,
+                enabled = floatingNavigationBarEnabled && blurEnabled,
                 onValueChangeFinished = {
                     onFloatingNavigationBarBlurRadiusChangeFinished(floatingNavigationBarBlurRadiusDp)
                 }

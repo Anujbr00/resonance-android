@@ -47,22 +47,41 @@ class SecureStore(context: Context) {
     }
 
     fun floatingNavigationBarEnabled(): Boolean =
-        prefs.getBoolean("floating_navigation_bar_enabled", false)
+        prefs.getBoolean("floating_navigation_bar_enabled", true)
 
     fun setFloatingNavigationBarEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("floating_navigation_bar_enabled", enabled).apply()
     }
 
     fun floatingNavigationBarBlurEnabled(): Boolean =
-        prefs.getBoolean("floating_navigation_bar_blur_enabled", false)
+        prefs.getBoolean("floating_navigation_bar_blur_enabled", true)
 
     fun setFloatingNavigationBarBlurEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("floating_navigation_bar_blur_enabled", enabled).apply()
     }
 
+    fun dockStyleKey(): String {
+        val saved = prefs.getString("dock_style", null)
+        if (!saved.isNullOrBlank()) return saved
+        return if (prefs.contains("floating_navigation_bar_blur_enabled") &&
+            !prefs.getBoolean("floating_navigation_bar_blur_enabled", true)
+        ) {
+            "solid"
+        } else {
+            "liquid_glass"
+        }
+    }
+
+    fun setDockStyleKey(key: String) {
+        prefs.edit()
+            .putString("dock_style", key)
+            .putBoolean("floating_navigation_bar_blur_enabled", key != "solid")
+            .apply()
+    }
+
     fun floatingNavigationBarBlurRadiusDp(): Int {
-        val savedRadiusDp = prefs.getInt("floating_navigation_bar_blur_radius_dp", 36)
-        return if (savedRadiusDp < 8) 36 else savedRadiusDp.coerceAtMost(48)
+        val savedRadiusDp = prefs.getInt("floating_navigation_bar_blur_radius_dp", 28)
+        return if (savedRadiusDp < 8) 28 else savedRadiusDp.coerceAtMost(48)
     }
 
     fun setFloatingNavigationBarBlurRadiusDp(radiusDp: Int) {
