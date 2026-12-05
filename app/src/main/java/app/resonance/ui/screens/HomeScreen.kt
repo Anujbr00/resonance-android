@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
+import app.resonance.data.songdetails.toSongSeed
 import app.resonance.ui.NowPlaying
 import app.resonance.ui.components.ArtworkImage
 import app.resonance.ui.components.Avatar
@@ -68,6 +70,7 @@ import app.resonance.ui.components.InlineMessage
 import app.resonance.ui.components.PageLoading
 import app.resonance.ui.components.ResonanceCard
 import app.resonance.ui.components.SectionHeader
+import app.resonance.ui.components.SongDetailsSheet
 import app.resonance.ui.components.StatStrip
 import app.resonance.ui.components.TrackRow
 import app.resonance.ui.components.formatCount
@@ -117,6 +120,8 @@ fun HomeScreen(
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var selectedSongJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSongArtwork by rememberSaveable { mutableStateOf<String?>(null) }
     // Each app launch walks to the next slice of Audra's ranked catalog, so
     // opening the app never lands on the same first recommendation set.
     var recommendationOffset by remember(username) {
@@ -358,7 +363,14 @@ fun HomeScreen(
                             title = "No scrobbles yet",
                             body = "Start playing music in another app with detection enabled, and your listens will appear here."
                         )
-                        else -> RecentList(recentItems, artworkUrls)
+                        else -> RecentList(
+                            items = recentItems,
+                            artworkUrls = artworkUrls,
+                            onSelectSong = { item, artwork ->
+                                selectedSongJson = item.toString()
+                                selectedSongArtwork = artwork
+                            }
+                        )
                     }
                 }
 
@@ -399,12 +411,35 @@ fun HomeScreen(
                             title = "No picks yet",
                             body = "Keep listening; Audra will suggest tracks as your history grows."
                         )
-                        else -> RecommendationRow(recommendations.orEmpty(), artworkUrls)
+                        else -> RecommendationRow(
+                            items = recommendations.orEmpty(),
+                            artworkUrls = artworkUrls,
+                            onSelectSong = { item, artwork ->
+                                selectedSongJson = item.toString()
+                                selectedSongArtwork = artwork
+                            }
+                        )
                     }
                 }
                 item { FooterNote() }
             }
         }
+    }
+
+    val activeSeed = remember(selectedSongJson, selectedSongArtwork) {
+        selectedSongJson?.let { raw ->
+            runCatching { JSONObject(raw) }.getOrNull()?.toSongSeed(selectedSongArtwork)
+        }
+    }
+    if (activeSeed != null) {
+        SongDetailsSheet(
+            seed = activeSeed,
+            store = store,
+            onDismiss = {
+                selectedSongJson = null
+                selectedSongArtwork = null
+            }
+        )
     }
 }
 
@@ -626,45 +661,69 @@ private fun FeatureRow(icon: ImageVector, title: String, body: String) {
 }
 
 @Composable
-private fun RecentList(items: List<JSONObject>, artworkUrls: Map<String, String>) {
+private fun RecentList(
+    items: List<JSONObject>,
+    artworkUrls: Map<String, String>,
+    onSelectSong: (JSONObject, String?) -> Unit
+) {
     Column(verticalArrangement = Arrangement.Top) {
         items.forEachIndexed { index, item ->
             val artist = item.optString("artist", "Unknown artist")
             val track = item.optString("track", "Unknown track")
             val album = item.optString("album").takeIf { it.isNotBlank() && it != "null" }
+            val artwork = artworkUrls["$artist|||$track"]
             TrackRow(
                 track = track,
                 artist = artist,
                 album = album,
-                artwork = artworkUrls["$artist|||$track"],
+                artwork = artwork,
                 trailing = formatListenTime(item.optString("listened_at")),
-                showDivider = index < items.lastIndex
+                showDivider = index < items.lastIndex,
+                onClick = { onSelectSong(item, artwork) }
             )
         }
     }
 }
 
 @Composable
-private fun RecommendationRow(items: List<JSONObject>, artworkUrls: Map<String, String>) {
+private fun RecommendationRow(
+    items: List<JSONObject>,
+    artworkUrls: Map<String, String>,
+    onSelectSong: (JSONObject, String?) -> Unit
+) {
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(horizontal = 1.dp, vertical = 2.dp)
     ) {
         items(count = items.size) { index ->
-            RecommendationCard(items[index], artworkUrls)
+            val item = items[index]
+            val artist = item.optString("artist", "Unknown artist")
+            val track = item.optString("track", "Unknown track")
+            val artwork = artworkUrls["$artist|||$track"]
+            RecommendationCard(
+                item = item,
+                artwork = artwork,
+                onClick = { onSelectSong(item, artwork) }
+            )
         }
     }
 }
 
 @Composable
-private fun RecommendationCard(item: JSONObject, artworkUrls: Map<String, String>) {
+private fun RecommendationCard(
+    item: JSONObject,
+    artwork: String?,
+    onClick: () -> Unit
+) {
     val artist = item.optString("artist", "Unknown artist")
     val track = item.optString("track", "Unknown track")
-    val artwork = artworkUrls["$artist|||$track"]
     val score = item.optDouble("score", 0.0).coerceIn(0.0, 1.0)
     Surface(
-        modifier = Modifier.width(168.dp),
+        modifier = Modifier
+            .width(168.dp)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)

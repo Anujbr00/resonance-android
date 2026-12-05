@@ -113,6 +113,23 @@ class SecureStore(context: Context) {
         prefs.edit().putInt("scrobble_threshold_percent", percent.coerceIn(10, 100)).apply()
     }
 
+    fun preferredStreamingServiceKey(): String? =
+        prefs.getString("preferred_streaming_service", null)?.takeIf { it.isNotBlank() }
+
+    fun setPreferredStreamingServiceKey(key: String?) {
+        val editor = prefs.edit()
+        if (key.isNullOrBlank()) editor.remove("preferred_streaming_service")
+        else editor.putString("preferred_streaming_service", key)
+        editor.apply()
+    }
+
+    fun fetchSongDetailsOnline(): Boolean =
+        prefs.getBoolean("fetch_song_details_online", true)
+
+    fun setFetchSongDetailsOnline(enabled: Boolean) {
+        prefs.edit().putBoolean("fetch_song_details_online", enabled).apply()
+    }
+
     /** Null means the user has not configured a source filter yet (allow all apps). */
     fun selectedMediaPackages(): Set<String>? {
         if (!prefs.getBoolean("media_sources_configured", false)) return null

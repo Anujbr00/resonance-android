@@ -39,11 +39,13 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -81,11 +83,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.resonance.BuildConfig
 import app.resonance.data.AppUpdateStatus
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
+import app.resonance.data.songdetails.StreamingLinkBuilder
+import app.resonance.data.songdetails.StreamingService
 import app.resonance.ui.components.Avatar
 import app.resonance.ui.components.BrandMark
 import app.resonance.ui.components.DestinationTitle
@@ -94,6 +100,7 @@ import app.resonance.ui.components.ResonanceCard
 import app.resonance.ui.components.SectionHeader
 import app.resonance.ui.components.StatCell
 import app.resonance.ui.components.StatusPill
+import app.resonance.ui.components.detectInstalledStreamingServices
 import app.resonance.ui.components.formatCount
 import app.resonance.ui.components.memberSince
 import app.resonance.ui.theme.AccentOption
@@ -143,7 +150,10 @@ fun ProfileScreen(
         mutableStateOf(store.scrobbleThresholdPercent())
     }
     var savedMediaApps by remember(username) { mutableStateOf(store.selectedMediaPackages()) }
+    var fetchSongDetailsOnline by remember(username) { mutableStateOf(store.fetchSongDetailsOnline()) }
+    var preferredStreamingKey by remember(username) { mutableStateOf(store.preferredStreamingServiceKey()) }
     var showMediaApps by remember { mutableStateOf(false) }
+    var showPreferredStreamingSheet by remember { mutableStateOf(false) }
     var draftMediaApps by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var showAccentSheet by remember { mutableStateOf(false) }
@@ -154,7 +164,25 @@ fun ProfileScreen(
         if (!profileLoading) refreshing = false
     }
 
-    val launchableApps = remember(context) { discoverMediaApps(context.packageManager, context.packageName) }
+    var launchableApps by remember(context) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var installedStreaming by remember(context) { mutableStateOf<Set<StreamingService>>(emptySet()) }
+    LaunchedEffect(context) {
+        val (apps, streaming) = withContext(Dispatchers.IO) {
+            discoverMediaApps(context.packageManager, context.packageName) to
+                detectInstalledStreamingServices(context.packageManager)
+        }
+        launchableApps = apps
+        installedStreaming = streaming
+    }
+    val preferredStreamingLabel = remember(preferredStreamingKey, installedStreaming) {
+        val explicit = StreamingService.fromKey(preferredStreamingKey)
+        if (explicit != null) {
+            explicit.displayName
+        } else {
+            val auto = StreamingLinkBuilder.defaultPreferredService(installedStreaming)
+            if (auto != null) "Automatic · ${auto.displayName}" else "Automatic"
+        }
+    }
     val sourceSummary = when {
         savedMediaApps == null -> "All supported apps"
         savedMediaApps!!.isEmpty() -> "No apps selected"
@@ -357,6 +385,29 @@ fun ProfileScreen(
                         )
                     }
                 }
+                item { SectionHeader("Song details") }
+                item {
+                    SettingsCard {
+                        SettingRow(
+                            icon = Icons.Rounded.LibraryMusic,
+                            title = "Preferred streaming app",
+                            subtitle = preferredStreamingLabel,
+                            trailing = "Choose",
+                            onClick = { showPreferredStreamingSheet = true }
+                        )
+                        IndentedDivider()
+                        SwitchRow(
+                            icon = Icons.Rounded.Public,
+                            title = "Fetch song details online",
+                            subtitle = "Look up release year, genre, artist notes, and links using track title, artist, or ISRC",
+                            checked = fetchSongDetailsOnline,
+                            onCheckedChange = {
+                                fetchSongDetailsOnline = it
+                                store.setFetchSongDetailsOnline(it)
+                            }
+                        )
+                    }
+                }
                 item { SectionHeader("Account") }
                 item {
                     SettingsCard {
@@ -496,6 +547,19 @@ fun ProfileScreen(
             dismissButton = {
                 TextButton(onClick = { showLogoutConfirm = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showPreferredStreamingSheet) {
+        PreferredStreamingServiceSheet(
+            selectedKey = preferredStreamingKey,
+            installed = installedStreaming,
+            onSelect = { key ->
+                preferredStreamingKey = key
+                store.setPreferredStreamingServiceKey(key)
+                showPreferredStreamingSheet = false
+            },
+            onDismiss = { showPreferredStreamingSheet = false }
         )
     }
 }
@@ -1211,6 +1275,96 @@ private fun MediaAppsSheet(
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Button(onClick = onSave, enabled = apps.isNotEmpty()) { Text("Save") }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PreferredStreamingServiceSheet(
+    selectedKey: String?,
+    installed: Set<StreamingService>,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val autoDefault = StreamingLinkBuilder.defaultPreferredService(installed)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Preferred streaming app", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "Shown first in the Listen row when viewing song details.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            LazyColumn(Modifier.heightIn(max = 390.dp)) {
+                item(key = "auto") {
+                    StreamingChoiceRow(
+                        title = "Automatic",
+                        subtitle = autoDefault?.let { "First installed · ${it.displayName}" }
+                            ?: "Default order",
+                        selected = selectedKey == null,
+                        onClick = { onSelect(null) }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                items(StreamingService.entries, key = { it.key }) { service ->
+                    StreamingChoiceRow(
+                        title = service.displayName,
+                        subtitle = if (service in installed) "Installed on this device" else "Opens in browser",
+                        selected = selectedKey == service.key,
+                        onClick = { onSelect(service.key) }
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamingChoiceRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (selected) {
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }

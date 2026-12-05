@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,12 +42,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
+import app.resonance.data.songdetails.toSongSeed
 import app.resonance.ui.ArtworkTarget
 import app.resonance.ui.artworkKey
 import app.resonance.ui.components.DestinationTitle
 import app.resonance.ui.components.EmptyState
 import app.resonance.ui.components.InlineMessage
 import app.resonance.ui.components.PageLoading
+import app.resonance.ui.components.SongDetailsSheet
 import app.resonance.ui.components.TrackRow
 import app.resonance.ui.components.dayHeader
 import app.resonance.ui.components.formatListenTime
@@ -74,6 +77,8 @@ fun HistoryScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var moreError by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var selectedSongJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSongArtwork by rememberSaveable { mutableStateOf<String?>(null) }
     var artworkUrls by remember(username) {
         mutableStateOf(username?.let(store::cachedArtworkUrls) ?: emptyMap())
     }
@@ -225,14 +230,19 @@ fun HistoryScreen(
                             val artist = listen.optString("artist", "Unknown artist")
                             val track = listen.optString("track", "Unknown track")
                             val album = listen.optString("album").takeIf { it.isNotBlank() && it != "null" }
+                            val artwork = artworkUrls[artworkKey(artist, track)]
                             item(key = "listen-$groupIndex-$index-${listen.optString("listened_at")}") {
                                 TrackRow(
                                     track = track,
                                     artist = artist,
                                     album = album,
-                                    artwork = artworkUrls[artworkKey(artist, track)],
+                                    artwork = artwork,
                                     trailing = formatListenTime(listen.optString("listened_at")),
-                                    showDivider = index < groupItems.lastIndex
+                                    showDivider = index < groupItems.lastIndex,
+                                    onClick = {
+                                        selectedSongJson = listen.toString()
+                                        selectedSongArtwork = artwork
+                                    }
                                 )
                             }
                         }
@@ -250,6 +260,22 @@ fun HistoryScreen(
                 }
             }
         }
+    }
+
+    val activeSeed = remember(selectedSongJson, selectedSongArtwork) {
+        selectedSongJson?.let { raw ->
+            runCatching { JSONObject(raw) }.getOrNull()?.toSongSeed(selectedSongArtwork)
+        }
+    }
+    if (activeSeed != null) {
+        SongDetailsSheet(
+            seed = activeSeed,
+            store = store,
+            onDismiss = {
+                selectedSongJson = null
+                selectedSongArtwork = null
+            }
+        )
     }
 }
 

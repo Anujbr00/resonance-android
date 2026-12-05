@@ -23,6 +23,13 @@
         <intent><action android:name="android.media.browse.MediaBrowserService" /></intent>
         <intent><action android:name="androidx.media3.session.MediaLibraryService" /></intent>
         <intent><action android:name="androidx.media3.session.MediaSessionService" /></intent>
+        <package android:name="com.spotify.music" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.aspiro.tidal" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.qobuz.music" />
+        <package android:name="com.jio.media.jiobeats" />
     </queries>
     <uses-permission android:name="android.permission.INTERNET" />
     <application

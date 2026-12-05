@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
+import app.resonance.data.songdetails.toSongSeed
 import app.resonance.ui.ArtworkTarget
 import app.resonance.ui.artworkKey
 import app.resonance.ui.toArtworkTarget
@@ -88,6 +89,7 @@ import app.resonance.ui.components.InlineMessage
 import app.resonance.ui.components.PeriodSelector
 import app.resonance.ui.components.ResonanceCard
 import app.resonance.ui.components.SectionHeader
+import app.resonance.ui.components.SongDetailsSheet
 import app.resonance.ui.components.StatCell
 import app.resonance.ui.components.TrackRow
 import app.resonance.ui.components.formatCount
@@ -244,6 +246,8 @@ fun CommunityScreen(
     var actionError by remember { mutableStateOf<String?>(null) }
     var relationshipError by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var selectedSongJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSongArtwork by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -886,11 +890,23 @@ fun CommunityScreen(
                             "${item.optString("username")}-${item.optString("type")}-$index"
                         }
                     }) { (index, item) ->
+                        val event = feedEvent(item)
+                        val artist = event.firstText("artist")
+                        val track = event.firstText("track", "title")
+                        val directArtwork = event.firstText("artwork", "artwork_url", "cover", "cover_url", "image")
+                            .takeIf(String::isCommunityArtwork)
+                        val cardArtwork = directArtwork ?: feedArtworkUrls[artworkKey(artist, track)]
                         FeedCard(
                             item = item,
                             artworkUrls = feedArtworkUrls,
                             avatarUrls = profileAvatarUrls,
-                            showDivider = index < feed.lastIndex
+                            showDivider = index < feed.lastIndex,
+                            onClick = if (artist.isNotBlank() && track.isNotBlank()) {
+                                {
+                                    selectedSongJson = event.toString()
+                                    selectedSongArtwork = cardArtwork
+                                }
+                            } else null
                         )
                     }
                 }
@@ -932,18 +948,25 @@ fun CommunityScreen(
                             Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.TopCenter
                         ) {
+                            val heroArtwork = profileNowPlaying
+                                ?.toArtworkTarget()
+                                ?.key
+                                ?.let(feedArtworkUrls::get)
                             PublicProfileHero(
                                 profile = publicProfile,
                                 nowPlaying = profileNowPlaying,
-                                nowPlayingArtwork = profileNowPlaying
-                                    ?.toArtworkTarget()
-                                    ?.key
-                                    ?.let(feedArtworkUrls::get),
+                                nowPlayingArtwork = heroArtwork,
                                 isSelf = publicProfile.username.equals(username, ignoreCase = true),
                                 following = following,
                                 followingKnown = followingKnown,
                                 actionLoading = actionLoading,
                                 modifier = Modifier.requiredWidth(maxWidth + 40.dp),
+                                onNowPlayingClick = profileNowPlaying?.let { np ->
+                                    {
+                                        selectedSongJson = np.toString()
+                                        selectedSongArtwork = heroArtwork
+                                    }
+                                },
                                 onFollowToggle = {
                                     val actionUsername = viewedUsername
                                     val shouldFollow = !following
@@ -1127,13 +1150,20 @@ fun CommunityScreen(
                                     "cover_url",
                                     "image"
                                 ).takeIf(String::isCommunityArtwork)
+                                val rowArtwork = directArtwork ?: feedArtworkUrls[artworkKey(artist, track)]
                                 TrackRow(
                                     track = track,
                                     artist = artist,
                                     album = album,
-                                    artwork = directArtwork ?: feedArtworkUrls[artworkKey(artist, track)],
+                                    artwork = rowArtwork,
                                     trailing = timestamp.takeIf(String::isNotBlank)?.let(::formatListenTime),
-                                    showDivider = index < profileRecentScrobbles.lastIndex
+                                    showDivider = index < profileRecentScrobbles.lastIndex,
+                                    onClick = if (artist != "Unknown artist" && track != "Unknown track") {
+                                        {
+                                            selectedSongJson = event.toString()
+                                            selectedSongArtwork = rowArtwork
+                                        }
+                                    } else null
                                 )
                             }
                         }
@@ -1169,7 +1199,19 @@ fun CommunityScreen(
                                 title = "Top tracks",
                                 items = topTracks,
                                 artworkUrls = profileArtworkUrls,
-                                sharedArtists = sharedArtists
+                                sharedArtists = sharedArtists,
+                                onTrackClick = { target, artwork ->
+                                    if (target.artist.isNotBlank() && target.name.isNotBlank()) {
+                                        val payload = JSONObject()
+                                            .put("track", target.name)
+                                            .put("artist", target.artist)
+                                        if (!target.album.isNullOrBlank()) {
+                                            payload.put("album", target.album)
+                                        }
+                                        selectedSongJson = payload.toString()
+                                        selectedSongArtwork = artwork
+                                    }
+                                }
                             )
                         }
                     }
@@ -1188,6 +1230,22 @@ fun CommunityScreen(
                 }
             }
         }
+    }
+
+    val activeSeed = remember(selectedSongJson, selectedSongArtwork) {
+        selectedSongJson?.let { raw ->
+            runCatching { JSONObject(raw) }.getOrNull()?.toSongSeed(selectedSongArtwork)
+        }
+    }
+    if (activeSeed != null) {
+        SongDetailsSheet(
+            seed = activeSeed,
+            store = store,
+            onDismiss = {
+                selectedSongJson = null
+                selectedSongArtwork = null
+            }
+        )
     }
 }
 
@@ -1305,7 +1363,8 @@ private fun FeedCard(
     item: JSONObject,
     artworkUrls: Map<String, String>,
     avatarUrls: Map<String, String>,
-    showDivider: Boolean
+    showDivider: Boolean,
+    onClick: (() -> Unit)? = null
 ) {
     val event = feedEvent(item)
     val username = feedUsername(item)
@@ -1323,7 +1382,11 @@ private fun FeedCard(
 
     Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1617,6 +1680,7 @@ private fun PublicProfileHero(
     followingKnown: Boolean,
     actionLoading: Boolean,
     modifier: Modifier = Modifier,
+    onNowPlayingClick: (() -> Unit)? = null,
     onFollowToggle: () -> Unit
 ) {
     val member = memberSince(profile.createdAt)?.removePrefix("Member since ")
@@ -1692,6 +1756,7 @@ private fun PublicProfileHero(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color.Black.copy(alpha = 0.48f))
+                        .then(if (onNowPlayingClick != null) Modifier.clickable(onClick = onNowPlayingClick) else Modifier)
                         .padding(9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1821,13 +1886,16 @@ private fun PublicTopList(
     title: String,
     items: List<PublicArtworkTarget>,
     artworkUrls: Map<String, String>,
-    sharedArtists: List<String>
+    sharedArtists: List<String>,
+    onTrackClick: ((PublicArtworkTarget, String?) -> Unit)? = null
 ) {
     SectionHeader(title)
     Column {
         items.forEachIndexed { index, item ->
             val accent = ProfileBadgeColors[index % ProfileBadgeColors.size]
             val isArtist = item.kind == "artists"
+            val isTrack = item.kind == "tracks"
+            val resolvedArtwork = item.artwork ?: artworkUrls[item.cacheKey]
             val isMatched = isArtist &&
                 sharedArtists.any { it.equals(item.name.trim(), ignoreCase = true) }
             val supportingText = if (isArtist) {
@@ -1843,7 +1911,17 @@ private fun PublicTopList(
                 ).joinToString(" · ")
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(
+                        if (isTrack && onTrackClick != null && item.artist.isNotBlank()) {
+                            Modifier.clickable { onTrackClick(item, resolvedArtwork) }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1862,7 +1940,7 @@ private fun PublicTopList(
                     }
                 }
                 ArtworkImage(
-                    model = item.artwork ?: artworkUrls[item.cacheKey],
+                    model = resolvedArtwork,
                     contentDescription = "Artwork for ${item.name}",
                     modifier = Modifier.size(52.dp),
                     cornerRadius = if (isArtist) 26.dp else 8.dp
