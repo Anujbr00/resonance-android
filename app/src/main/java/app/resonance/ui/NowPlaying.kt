@@ -1,7 +1,9 @@
 package app.resonance.ui
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +29,8 @@ data class NowPlaying(
 }
 
 fun JSONObject.toNowPlaying(): NowPlaying? {
+    val isPlaying = optBoolean("is_playing", false)
+    if (!isPlaying) return null
     val artist = optString("artist").takeIf { it.isNotBlank() } ?: return null
     val track = optString("track").takeIf { it.isNotBlank() } ?: return null
     return NowPlaying(
@@ -34,7 +38,7 @@ fun JSONObject.toNowPlaying(): NowPlaying? {
         track = track,
         album = optString("album").takeIf { it.isNotBlank() && it != "null" },
         artwork = optString("artwork").takeIf { it.isNotBlank() && it != "null" },
-        isPlaying = optBoolean("is_playing", false),
+        isPlaying = true,
         positionMs = optLong("position_ms", 0L).coerceAtLeast(0L),
         durationMs = optLong("duration_ms", 0L).takeIf { it > 0L },
         source = optString("source"),
@@ -42,22 +46,42 @@ fun JSONObject.toNowPlaying(): NowPlaying? {
     )
 }
 
-/** Polls the snapshot MediaSessionListener writes while another app is playing. */
+private fun readFreshNowPlaying(prefs: SharedPreferences): NowPlaying? {
+    val raw = prefs.getString("snapshot", null) ?: return null
+    val parsed = runCatching { JSONObject(raw) }.getOrNull()?.toNowPlaying() ?: return null
+    val age = System.currentTimeMillis() - parsed.updatedAt
+    return parsed.takeIf { age in 0..10_000L }
+}
+
+/** Observes the snapshot MediaSessionListener writes while another app is playing. */
 @Composable
 fun rememberNowPlaying(): NowPlaying? {
     val context = LocalContext.current
-    var nowPlaying by remember { mutableStateOf<NowPlaying?>(null) }
-    LaunchedEffect(context) {
-        while (true) {
-            val raw = context.getSharedPreferences(
-                MediaSessionListener.NOW_PLAYING_PREFS,
-                Context.MODE_PRIVATE
-            ).getString("snapshot", null)
-            val parsed = raw?.let { runCatching { JSONObject(it) }.getOrNull() }?.toNowPlaying()
-            val age = parsed?.updatedAt?.let { System.currentTimeMillis() - it } ?: Long.MAX_VALUE
-            nowPlaying = parsed?.takeIf { age in 0..10_000L }
-            delay(1_000L)
+    val prefs = remember(context) {
+        context.getSharedPreferences(MediaSessionListener.NOW_PLAYING_PREFS, Context.MODE_PRIVATE)
+    }
+    var nowPlaying by remember(prefs) { mutableStateOf(readFreshNowPlaying(prefs)) }
+
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+            if (key == null || key == "snapshot") {
+                nowPlaying = readFreshNowPlaying(shared)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        nowPlaying = readFreshNowPlaying(prefs)
+        onDispose {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
         }
     }
+
+    // Expire stale snapshots if the listener process died without clearing preferences.
+    LaunchedEffect(prefs, nowPlaying != null) {
+        while (nowPlaying != null) {
+            delay(1_000L)
+            nowPlaying = readFreshNowPlaying(prefs)
+        }
+    }
+
     return nowPlaying
 }

@@ -191,6 +191,10 @@ fun ResonanceApp(
     serverUrl: String,
     onServerChange: (String) -> Unit,
     detectionAccessGranted: () -> Boolean,
+    listenerConnected: Boolean,
+    batteryOptimizationExempt: Boolean,
+    onRequestBatteryOptimizationExemption: () -> Unit,
+    onReconnectListener: () -> Unit,
     updateStatus: AppUpdateStatus,
     onCheckForUpdates: () -> Unit,
     onOpenRelease: (String) -> Unit,
@@ -208,6 +212,9 @@ fun ResonanceApp(
     var profileLoading by remember { mutableStateOf(false) }
     var profileRefreshKey by remember { mutableIntStateOf(0) }
     var showLogin by remember { mutableStateOf(false) }
+    var showBatteryPrompt by rememberSaveable {
+        mutableStateOf(!store.batteryOptimizationPromptShown() && !batteryOptimizationExempt)
+    }
     var pendingCount by remember { mutableIntStateOf(store.pendingCount()) }
     var floatingNavigationBarEnabled by remember {
         mutableStateOf(store.floatingNavigationBarEnabled())
@@ -329,7 +336,9 @@ fun ResonanceApp(
                         nowPlayingArtwork = nowPlayingArtwork,
                         floatingBarBottomPadding = floatingBarBottomPadding,
                         detectionEnabled = detectionEnabled,
+                        listenerConnected = listenerConnected,
                         onEnableDetection = onEnableDetection,
+                        onReconnectListener = onReconnectListener,
                         onRequestLogin = { showLogin = true },
                         onOpenProfile = { selected = ProfileDestinationId },
                         onOpenHistory = { selected = 2 },
@@ -357,6 +366,10 @@ fun ResonanceApp(
                         profileLoading = profileLoading,
                         pendingCount = pendingCount,
                         detectionEnabled = detectionEnabled,
+                        listenerConnected = listenerConnected,
+                        batteryOptimizationExempt = batteryOptimizationExempt,
+                        onRequestBatteryOptimizationExemption = onRequestBatteryOptimizationExemption,
+                        onReconnectListener = onReconnectListener,
                         accentKey = accentKey,
                         onAccentChange = onAccentChange,
                         themeModeKey = themeModeKey,
@@ -493,6 +506,39 @@ fun ResonanceApp(
             dismissButton = {
                 TextButton(onClick = { dismissedUpdateVersion = availableUpdate.version }) {
                     Text("Later")
+                }
+            }
+        )
+    }
+
+    if (showBatteryPrompt && !batteryOptimizationExempt) {
+        AlertDialog(
+            onDismissRequest = {
+                store.setBatteryOptimizationPromptShown(true)
+                showBatteryPrompt = false
+            },
+            title = { Text("Keep music detection running") },
+            text = {
+                Text(
+                    "Android battery optimization can stop Resonance from seeing what's playing in the background. Allow unrestricted battery usage for reliable scrobbling.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.setBatteryOptimizationPromptShown(true)
+                    showBatteryPrompt = false
+                    onRequestBatteryOptimizationExemption()
+                }) {
+                    Text("Allow")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    store.setBatteryOptimizationPromptShown(true)
+                    showBatteryPrompt = false
+                }) {
+                    Text("Not now")
                 }
             }
         )

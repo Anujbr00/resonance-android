@@ -113,6 +113,13 @@ class SecureStore(context: Context) {
         prefs.edit().putInt("scrobble_threshold_percent", percent.coerceIn(10, 100)).apply()
     }
 
+    fun batteryOptimizationPromptShown(): Boolean =
+        prefs.getBoolean("battery_optimization_prompt_shown", false)
+
+    fun setBatteryOptimizationPromptShown(shown: Boolean) {
+        prefs.edit().putBoolean("battery_optimization_prompt_shown", shown).apply()
+    }
+
     /** Null means the user has not configured a source filter yet (allow all apps). */
     fun selectedMediaPackages(): Set<String>? {
         if (!prefs.getBoolean("media_sources_configured", false)) return null
