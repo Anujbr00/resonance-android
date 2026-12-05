@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/itsmeadarsh2008/resonance-android/releases"><strong>All releases</strong></a>
+  <a href="https://github.com/knucklegroup/resonance-android/releases"><strong>All releases</strong></a>
 </p>
 
 <p align="center">
@@ -51,13 +51,12 @@ Requirements:
 
 - JDK 17
 - Android SDK Platform 35
-- Gradle 8.13
 
-This repository does not include a Gradle wrapper. With Gradle 8.13 installed, run:
+Run with the included Gradle 8.13 wrapper:
 
 ```sh
-gradle testDebugUnitTest
-gradle assembleDebug
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
 ```
 
 The debug APK is written to `app/build/outputs/apk/debug/`. A local `assembleRelease` build is unsigned; install the signed APK from the GitHub Releases page.
@@ -70,7 +69,7 @@ GitHub Actions builds a debug APK on pushes and pull requests targeting `main`, 
 
 - [Resonance website](https://resonance.env.pm)
 - [Resonance API documentation](https://resonance.env.pm/docs)
-- [Report a bug or request a feature](https://github.com/itsmeadarsh2008/resonance-android/issues)
+- [Report a bug or request a feature](https://github.com/knucklegroup/resonance-android/issues)
 
 ## License
 
