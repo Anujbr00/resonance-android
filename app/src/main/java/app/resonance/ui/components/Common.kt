@@ -4,30 +4,40 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,8 +47,10 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,18 +58,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.resonance.R
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import java.io.File
 import java.text.NumberFormat
 import java.time.Instant
@@ -423,11 +441,16 @@ fun TrackRow(
     modifier: Modifier = Modifier,
     trailing: String? = null,
     leading: (@Composable () -> Unit)? = null,
-    showDivider: Boolean = false
+    showDivider: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             leading?.invoke()
@@ -467,6 +490,149 @@ fun TrackRow(
         }
         if (showDivider) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        }
+    }
+}
+
+/**
+ * Wraps a scrobble row so sliding it right-to-left reveals a Delete action button
+ * without stealing left-to-right page swipes from an enclosing pager when closed.
+ */
+@Composable
+fun SwipeToDeleteScrobbleRow(
+    itemKey: String,
+    enabled: Boolean,
+    revealed: Boolean,
+    deleting: Boolean,
+    foregroundColor: Color = MaterialTheme.colorScheme.background,
+    onRevealChange: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+    content: @Composable (onRowClickWrapper: (() -> Unit) -> () -> Unit) -> Unit
+) {
+    val actionWidth = 84.dp
+    val actionWidthPx = with(LocalDensity.current) { actionWidth.toPx() }
+    val offsetX = remember(itemKey) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(revealed, actionWidthPx, itemKey) {
+        val target = if (revealed && enabled) -actionWidthPx else 0f
+        if (offsetX.targetValue != target) {
+            offsetX.animateTo(target, tween(durationMillis = 180))
+        }
+    }
+
+    val wrapClick: (() -> Unit) -> () -> Unit = { originalClick ->
+        {
+            if (offsetX.value < -8f || revealed) {
+                onRevealChange(false)
+                scope.launch { offsetX.animateTo(0f, tween(durationMillis = 160)) }
+            } else {
+                originalClick()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+    ) {
+        if (enabled) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(actionWidth)
+                    .fillMaxHeight()
+                    .padding(start = 6.dp, top = 4.dp, bottom = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.error)
+                    .clickable(enabled = !deleting, onClick = onDelete),
+                contentAlignment = Alignment.Center
+            ) {
+                if (deleting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onError
+                    )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete scrobble",
+                            tint = MaterialTheme.colorScheme.onError,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Delete",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onError
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .background(foregroundColor)
+                .then(
+                    if (!enabled || deleting) {
+                        Modifier
+                    } else {
+                        Modifier.pointerInput(itemKey, actionWidthPx) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var dragging = false
+                                var decided = false
+                                var totalX = 0f
+                                var totalY = 0f
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val dx = change.positionChange().x
+                                    val dy = change.positionChange().y
+                                    if (!decided) {
+                                        totalX += dx
+                                        totalY += dy
+                                        val slop = viewConfiguration.touchSlop
+                                        if (abs(totalX) > slop || abs(totalY) > slop) {
+                                            decided = true
+                                            // Only take over leftward drags, or any drag on an
+                                            // already open row. Rightward drags on a closed row
+                                            // stay unconsumed so the enclosing pager can page.
+                                            dragging = offsetX.value < -2f || totalX < 0f
+                                            if (!dragging) break
+                                        }
+                                    }
+                                    if (dragging) {
+                                        change.consume()
+                                        val next = (offsetX.value + dx).coerceIn(-actionWidthPx, 0f)
+                                        scope.launch { offsetX.snapTo(next) }
+                                    }
+                                }
+                                if (decided && dragging) {
+                                    val shouldOpen = offsetX.value <= -actionWidthPx * 0.4f
+                                    onRevealChange(shouldOpen)
+                                    scope.launch {
+                                        offsetX.animateTo(
+                                            if (shouldOpen) -actionWidthPx else 0f,
+                                            tween(durationMillis = 180)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
+        ) {
+            content(wrapClick)
         }
     }
 }

@@ -1,7 +1,6 @@
 package app.resonance.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,18 +12,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,9 +45,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,6 +62,7 @@ import app.resonance.ui.components.DestinationTitle
 import app.resonance.ui.components.EmptyState
 import app.resonance.ui.components.InlineMessage
 import app.resonance.ui.components.PageLoading
+import app.resonance.ui.components.SwipeToDeleteScrobbleRow
 import app.resonance.ui.components.TrackRow
 import app.resonance.ui.components.dayHeader
 import app.resonance.ui.components.formatListenTime
@@ -74,10 +90,18 @@ fun HistoryScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var moreError by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var dateFilterKey by rememberSaveable { mutableStateOf(HistoryDateFilter.ALL.key) }
     var artworkUrls by remember(username) {
         mutableStateOf(username?.let(store::cachedArtworkUrls) ?: emptyMap())
     }
+    var revealedKey by remember { mutableStateOf<String?>(null) }
+    var deletingKey by remember { mutableStateOf<String?>(null) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val dateFilter = remember(dateFilterKey) { HistoryDateFilter.fromKey(dateFilterKey) }
+    val hasActiveFilter = searchQuery.isNotBlank() || dateFilter != HistoryDateFilter.ALL
 
     val retry: () -> Unit = {
         refreshing = true
@@ -112,6 +136,29 @@ fun HistoryScreen(
         }
     }
 
+    fun deleteListen(listen: JSONObject, key: String) {
+        val account = username ?: return
+        if (deletingKey != null) return
+        val listenId = listen.optString("id").takeIf { it.isNotBlank() } ?: return
+        val token = store.token() ?: return
+        deletingKey = key
+        deleteError = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ResonanceApi().deleteListen(token, account, listenId) }
+            }
+            result.onSuccess {
+                val remaining = items.filterNot { listenKey(it) == key }
+                items = remaining
+                store.saveHistory(account, JSONArray(remaining), nextCursor)
+                if (revealedKey == key) revealedKey = null
+            }.onFailure {
+                deleteError = it.message ?: "Unable to delete this scrobble"
+            }
+            deletingKey = null
+        }
+    }
+
     LaunchedEffect(username, refreshKey) {
         val token = store.token()
         if (username == null || token == null) {
@@ -131,6 +178,8 @@ fun HistoryScreen(
         loading = true
         error = null
         moreError = null
+        deleteError = null
+        revealedKey = null
         val result = withContext(Dispatchers.IO) {
             runCatching { ResonanceApi().recentListens(token, username, 60) }
         }
@@ -145,8 +194,11 @@ fun HistoryScreen(
         refreshing = false
     }
 
-    val groups = remember(items) {
-        items.groupBy { dayHeader(it.optString("listened_at")) }
+    val filteredItems = remember(items, searchQuery, dateFilter) {
+        filterHistoryListens(items = items, query = searchQuery, dateFilter = dateFilter)
+    }
+    val groups = remember(filteredItems) {
+        filteredItems.groupBy { dayHeader(it.optString("listened_at")) }
     }
     val artworkTargets = remember(items) {
         items.mapNotNull { it.toArtworkTarget() }
@@ -194,6 +246,9 @@ fun HistoryScreen(
             if (error != null && items.isNotEmpty()) {
                 item { InlineMessage("Couldn't refresh. Showing your saved history.", error = true) }
             }
+            if (deleteError != null) {
+                item { InlineMessage(deleteError ?: "", error = true) }
+            }
 
             when {
                 username == null -> item {
@@ -217,23 +272,69 @@ fun HistoryScreen(
                     )
                 }
                 else -> {
-                    groups.entries.forEachIndexed { groupIndex, (label, groupItems) ->
-                        item(key = "date-$groupIndex-$label") {
-                            DateHeader(label)
+                    item(key = "history-filters") {
+                        HistoryFilterBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            dateFilter = dateFilter,
+                            onDateFilterChange = { dateFilterKey = it.key },
+                            hasActiveFilter = hasActiveFilter,
+                            shownCount = filteredItems.size,
+                            totalCount = items.size,
+                            onClear = {
+                                searchQuery = ""
+                                dateFilterKey = HistoryDateFilter.ALL.key
+                                focusManager.clearFocus()
+                            },
+                            onDone = { focusManager.clearFocus() }
+                        )
+                    }
+                    if (filteredItems.isEmpty()) {
+                        item(key = "history-filter-empty") {
+                            EmptyState(
+                                icon = Icons.Rounded.SearchOff,
+                                title = "No matching listens",
+                                body = "No loaded listens match your current filter.",
+                                actionLabel = "Clear filters",
+                                onAction = {
+                                    searchQuery = ""
+                                    dateFilterKey = HistoryDateFilter.ALL.key
+                                    focusManager.clearFocus()
+                                }
+                            )
                         }
-                        groupItems.forEachIndexed { index, listen ->
-                            val artist = listen.optString("artist", "Unknown artist")
-                            val track = listen.optString("track", "Unknown track")
-                            val album = listen.optString("album").takeIf { it.isNotBlank() && it != "null" }
-                            item(key = "listen-$groupIndex-$index-${listen.optString("listened_at")}") {
-                                TrackRow(
-                                    track = track,
-                                    artist = artist,
-                                    album = album,
-                                    artwork = artworkUrls[artworkKey(artist, track)],
-                                    trailing = formatListenTime(listen.optString("listened_at")),
-                                    showDivider = index < groupItems.lastIndex
-                                )
+                    } else {
+                        groups.entries.forEachIndexed { groupIndex, (label, groupItems) ->
+                            item(key = "date-$groupIndex-$label") {
+                                DateHeader(label)
+                            }
+                            groupItems.forEachIndexed { index, listen ->
+                                val artist = listen.optString("artist", "Unknown artist")
+                                val track = listen.optString("track", "Unknown track")
+                                val album = listen.optString("album").takeIf { it.isNotBlank() && it != "null" }
+                                val artwork = artworkUrls[artworkKey(artist, track)]
+                                item(key = "listen-$groupIndex-$index-${listen.optString("listened_at")}") {
+                                    val rowKey = listenKey(listen)
+                                    SwipeToDeleteScrobbleRow(
+                                        itemKey = rowKey,
+                                        enabled = listen.optString("id").isNotBlank(),
+                                        revealed = revealedKey == rowKey,
+                                        deleting = deletingKey == rowKey,
+                                        onRevealChange = { open ->
+                                            revealedKey = if (open) rowKey else null
+                                        },
+                                        onDelete = { deleteListen(listen, rowKey) }
+                                    ) { _ ->
+                                        TrackRow(
+                                            track = track,
+                                            artist = artist,
+                                            album = album,
+                                            artwork = artwork,
+                                            trailing = formatListenTime(listen.optString("listened_at")),
+                                            showDivider = index < groupItems.lastIndex
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -247,6 +348,86 @@ fun HistoryScreen(
                             onLoadMore = { loadMore() }
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryFilterBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    dateFilter: HistoryDateFilter,
+    onDateFilterChange: (HistoryDateFilter) -> Unit,
+    hasActiveFilter: Boolean,
+    shownCount: Int,
+    totalCount: Int,
+    onClear: () -> Unit,
+    onDone: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            placeholder = { Text("Search tracks, artists, albums") },
+            leadingIcon = {
+                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+            },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onDone() })
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(HistoryDateFilter.entries, key = { it.key }) { option ->
+                val selected = option == dateFilter
+                FilterChip(
+                    selected = selected,
+                    onClick = { onDateFilterChange(option) },
+                    label = { Text(option.label, style = MaterialTheme.typography.labelMedium) },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        selectedLabelColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+        }
+        if (hasActiveFilter) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Showing $shownCount of $totalCount loaded",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onClear,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text("Clear")
                 }
             }
         }

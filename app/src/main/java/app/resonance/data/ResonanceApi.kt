@@ -335,6 +335,19 @@ class ResonanceApi(
         }
     }
 
+    /** Deletes a listen owned by the authenticated user. */
+    fun deleteListen(token: String, username: String, listenId: String) {
+        val request = Request.Builder()
+            .url(endpoint("/api/v1/users/${username.encodePathSegment()}/listens/${listenId.encodePathSegment()}"))
+            .header("Authorization", "Bearer $token")
+            .delete()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, problemMessage(body))
+        }
+    }
+
     private fun endpoint(path: String) = baseUrl.trimEnd('/') + path
     private fun String.encodeQuery(): String = URLEncoder.encode(this, Charsets.UTF_8.name())
     private fun String.encodePathSegment(): String =
