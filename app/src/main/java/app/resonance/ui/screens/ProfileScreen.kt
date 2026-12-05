@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -93,6 +94,7 @@ import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
 import app.resonance.data.songdetails.StreamingLinkBuilder
 import app.resonance.data.songdetails.StreamingService
+import app.resonance.discord.DiscordPresence
 import app.resonance.ui.components.Avatar
 import app.resonance.ui.components.BrandMark
 import app.resonance.ui.components.DestinationTitle
@@ -152,6 +154,17 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     var shareNowPlaying by remember(username) { mutableStateOf(store.shareNowPlaying()) }
+    var discordRpcEnabled by remember { mutableStateOf(store.discordRpcEnabled()) }
+    val discordInstalled = remember(context) { DiscordPresence.isDiscordInstalled(context) }
+    val onDiscordRpcChange: (Boolean) -> Unit = { enabled ->
+        discordRpcEnabled = enabled
+        store.setDiscordRpcEnabled(enabled)
+        DiscordPresence.onSettingsChanged(
+            context.applicationContext,
+            enabled,
+            store.discordRpcApplicationId()?.toLongOrNull()
+        )
+    }
     var scrobbleThresholdPercent by remember(username) {
         mutableStateOf(store.scrobbleThresholdPercent())
     }
@@ -262,6 +275,12 @@ fun ProfileScreen(
                             onEnableDetection = onEnableDetection,
                             onReconnectListener = onReconnectListener,
                             onRequestBatteryOptimizationExemption = onRequestBatteryOptimizationExemption
+                        )
+                        IndentedDivider()
+                        DiscordPresenceRow(
+                            enabled = discordRpcEnabled,
+                            installed = discordInstalled,
+                            onCheckedChange = onDiscordRpcChange
                         )
                         IndentedDivider()
                         SettingRow(
@@ -378,6 +397,12 @@ fun ProfileScreen(
                                 shareNowPlaying = it
                                 store.setShareNowPlaying(it)
                             }
+                        )
+                        IndentedDivider()
+                        DiscordPresenceRow(
+                            enabled = discordRpcEnabled,
+                            installed = discordInstalled,
+                            onCheckedChange = onDiscordRpcChange
                         )
                         IndentedDivider()
                         SettingRow(
@@ -1187,6 +1212,28 @@ private fun SettingRow(
             )
         }
     }
+}
+
+@Composable
+private fun DiscordPresenceRow(
+    enabled: Boolean,
+    installed: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    SwitchRow(
+        icon = Icons.Rounded.Forum,
+        title = "Discord Rich Presence",
+        subtitle = when {
+            enabled && !installed ->
+                "Discord isn't installed. Install Discord to show your activity."
+            enabled ->
+                "Shown on Discord while a selected app is playing."
+            else ->
+                "Show the track playing in allowed apps on your Discord profile. Off by default."
+        },
+        checked = enabled,
+        onCheckedChange = onCheckedChange
+    )
 }
 
 @Composable

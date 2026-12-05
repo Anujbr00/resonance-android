@@ -14,6 +14,8 @@ import android.util.Log
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ScrobbleWork
 import app.resonance.data.SecureStore
+import app.resonance.discord.DiscordPlayback
+import app.resonance.discord.DiscordPresence
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +41,11 @@ class MediaSessionListener : NotificationListenerService() {
     private var sessionsListenerRegistered = false
     private var currentArtwork = ""
     private var lastArtworkTrackKey: String? = null
+    private var discordArtworkKey: String? = null
+    private var discordArtworkUrl: String? = null
+    private var discordArtworkFetchingKey: String? = null
+    private var lastDiscordSnapshot: SessionSnapshot? = null
+    private var lastDiscordPositionMs = 0L
     private var lastPublishedKey: String? = null
     private var lastPublishedAtMs = 0L
     private var remotePresenceActive = false
@@ -213,6 +220,12 @@ class MediaSessionListener : NotificationListenerService() {
         handler.removeCallbacks(sessionRefresh)
         unregisterActiveSessionsListener()
         engine.onDisconnect()
+        lastDiscordSnapshot = null
+        lastDiscordPositionMs = 0L
+        discordArtworkKey = null
+        discordArtworkUrl = null
+        discordArtworkFetchingKey = null
+        DiscordPresence.onDetectionStopped()
         handler.removeCallbacksAndMessages(null)
     }
 
@@ -359,10 +372,75 @@ class MediaSessionListener : NotificationListenerService() {
             track = snapshot.title,
             album = snapshot.album
         )
+        syncDiscordPresence(snapshot, positionMs)
     }
+
+    private fun syncDiscordPresence(snapshot: SessionSnapshot, positionMs: Long) {
+        val applicationId = store.discordRpcApplicationId()?.toLongOrNull()
+        if (!store.discordRpcEnabled() ||
+            applicationId == null ||
+            !store.isMediaSourceAllowed(snapshot.packageName)
+        ) {
+            DiscordPresence.clear()
+            return
+        }
+
+        lastDiscordSnapshot = snapshot
+        lastDiscordPositionMs = positionMs
+        val artworkKey = "${snapshot.artist}|||${snapshot.title}"
+        if (artworkKey != discordArtworkKey) {
+            discordArtworkKey = artworkKey
+            discordArtworkUrl = store.cachedArtworkUrls(store.username().orEmpty())[artworkKey]
+                ?.takeIf(::isRemoteArtworkUrl)
+                ?: currentArtwork.takeIf(::isRemoteArtworkUrl)
+            if (discordArtworkUrl == null) requestDiscordArtwork(snapshot, artworkKey)
+        }
+
+        DiscordPresence.update(
+            context = applicationContext,
+            applicationId = applicationId,
+            playback = DiscordPlayback(
+                packageName = snapshot.packageName,
+                title = snapshot.title,
+                artist = snapshot.artist,
+                album = snapshot.album,
+                artworkUrl = discordArtworkUrl,
+                positionMs = positionMs,
+                durationMs = snapshot.durationMs,
+                trackKey = snapshot.trackKey
+            )
+        )
+    }
+
+    private fun requestDiscordArtwork(snapshot: SessionSnapshot, artworkKey: String) {
+        if (discordArtworkFetchingKey == artworkKey) return
+        val token = store.token()?.takeIf { it.isNotBlank() } ?: return
+        val username = store.username()?.takeIf { it.isNotBlank() } ?: return
+
+        discordArtworkFetchingKey = artworkKey
+        presenceExecutor.execute {
+            val remoteUrl = runCatching {
+                ResonanceApi().artwork(token, snapshot.artist, snapshot.title, snapshot.album)
+            }.getOrNull()?.takeIf(::isRemoteArtworkUrl)
+            handler.post {
+                if (discordArtworkFetchingKey != artworkKey) return@post
+                discordArtworkFetchingKey = null
+                if (remoteUrl == null || discordArtworkKey != artworkKey) return@post
+                store.saveArtworkUrls(username, mapOf(artworkKey to remoteUrl))
+                discordArtworkUrl = remoteUrl
+                lastDiscordSnapshot?.let { syncDiscordPresence(it, lastDiscordPositionMs) }
+            }
+        }
+    }
+
+    private fun isRemoteArtworkUrl(value: String): Boolean =
+        value.startsWith("https://", ignoreCase = true)
 
     private fun clearNowPlaying() {
         publishPresence(isPlaying = false)
+        DiscordPresence.clear()
+        lastDiscordSnapshot = null
+        lastDiscordPositionMs = 0L
         getSharedPreferences(NOW_PLAYING_PREFS, MODE_PRIVATE)
             .edit()
             .remove("snapshot")
