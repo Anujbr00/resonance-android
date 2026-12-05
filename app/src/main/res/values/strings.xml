@@ -2,4 +2,14 @@
 <resources>
     <string name="app_name">Resonance</string>
     <string name="detection_service_label">Resonance music detection</string>
+    <string name="widget_name">Resonance Stats</string>
+    <string name="widget_description">Shows your scrobbles, listening time, streak, and top artist and track.</string>
+    <string name="widget_refresh">Refresh Resonance stats</string>
+    <string name="widget_header_stats">STATS</string>
+    <string name="widget_default_period">MONTH ▾</string>
+    <string name="widget_label_scrobbles">Scrobbles</string>
+    <string name="widget_label_listening">Listening</string>
+    <string name="widget_label_artists">Artists</string>
+    <string name="widget_idle_title">Your stats are waiting</string>
+    <string name="widget_idle_subtitle">Tap to open Resonance and load your listening stats</string>
 </resources>
