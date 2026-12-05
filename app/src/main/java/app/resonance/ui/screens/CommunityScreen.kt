@@ -780,6 +780,7 @@ fun CommunityScreen(
             profileArtworkUrls = profileArtworkUrls,
             recentArtworkUrls = feedArtworkUrls,
             floatingBarBottomPadding = floatingBarBottomPadding,
+            isProfileActive = isActivePage,
             onBack = { page = CommunityPage.FEED },
             onRefresh = {
                 friendTags = null

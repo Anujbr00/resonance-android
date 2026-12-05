@@ -302,6 +302,7 @@ fun OwnProfilePage(
         floatingBarBottomPadding = floatingBarBottomPadding,
         headerTitle = "Profile",
         showBack = false,
+        isProfileActive = isActivePage,
         onOpenSettings = { showSettings = true },
         onBack = {},
         onRefresh = {

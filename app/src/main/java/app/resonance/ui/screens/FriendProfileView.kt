@@ -125,6 +125,7 @@ fun FriendProfileView(
     floatingBarBottomPadding: Dp,
     headerTitle: String = "Friends",
     showBack: Boolean = true,
+    isProfileActive: Boolean = true,
     onOpenSettings: (() -> Unit)? = null,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
@@ -640,6 +641,8 @@ fun FriendProfileView(
             track = nowPlayingTrack.orEmpty(),
             artist = nowPlayingArtist.orEmpty(),
             onClick = { showNowPlayingSheet = true },
+            isActive = isProfileActive,
+            revealKey = viewedUsername,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = floatingBarBottomPadding + 16.dp)
