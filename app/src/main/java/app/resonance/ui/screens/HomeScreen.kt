@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,6 +75,7 @@ import app.resonance.ui.components.ResonanceCard
 import app.resonance.ui.components.SectionHeader
 import app.resonance.ui.components.SongDetailsSheet
 import app.resonance.ui.components.StatStrip
+import app.resonance.ui.components.SwipeToDeleteScrobbleRow
 import app.resonance.ui.components.TrackRow
 import app.resonance.ui.components.formatCount
 import app.resonance.ui.components.formatListenTime
@@ -84,6 +86,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -127,6 +130,10 @@ fun HomeScreen(
     var refreshKey by remember { mutableIntStateOf(0) }
     var selectedSongJson by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSongArtwork by rememberSaveable { mutableStateOf<String?>(null) }
+    var revealedKey by remember { mutableStateOf<String?>(null) }
+    var deletingKey by remember { mutableStateOf<String?>(null) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     // Each app launch walks to the next slice of Audra's ranked catalog, so
     // opening the app never lands on the same first recommendation set.
     var recommendationOffset by remember(username) {
@@ -149,6 +156,34 @@ fun HomeScreen(
             recommendationOffset = next
         }
         refreshKey++
+    }
+
+    fun deleteListen(listen: JSONObject, key: String) {
+        val account = username ?: return
+        if (deletingKey != null) return
+        val listenId = listen.optString("id").takeIf { it.isNotBlank() } ?: return
+        val token = store.token() ?: return
+        deletingKey = key
+        deleteError = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ResonanceApi().deleteListen(token, account, listenId) }
+            }
+            result.onSuccess {
+                recent = recent?.withoutListenId(listenId)
+                store.cachedHistory(account)?.let { cached ->
+                    store.saveHistory(
+                        account,
+                        cached.withoutListenId(listenId),
+                        store.cachedHistoryNextCursor(account)
+                    )
+                }
+                if (revealedKey == key) revealedKey = null
+            }.onFailure {
+                deleteError = it.message ?: "Unable to delete this scrobble"
+            }
+            deletingKey = null
+        }
     }
 
     LaunchedEffect(username, refreshKey) {
@@ -179,6 +214,8 @@ fun HomeScreen(
         }
 
         loading = true
+        deleteError = null
+        revealedKey = null
         val api = ResonanceApi()
         val (recentResult, wrappedResult, recommendationResult) = withContext(Dispatchers.IO) {
             coroutineScope {
@@ -333,6 +370,9 @@ fun HomeScreen(
                 if (error != null && recent != null) {
                     item { InlineMessage("Couldn't refresh. Showing your saved listening activity.", error = true) }
                 }
+                if (deleteError != null) {
+                    item { InlineMessage(deleteError ?: "", error = true) }
+                }
 
                 item {
                     SectionHeader(
@@ -382,7 +422,11 @@ fun HomeScreen(
                             onSelectSong = { item, artwork ->
                                 selectedSongJson = item.toString()
                                 selectedSongArtwork = artwork
-                            }
+                            },
+                            revealedKey = revealedKey,
+                            deletingKey = deletingKey,
+                            onRevealChange = { key -> revealedKey = key },
+                            onDelete = { item, key -> deleteListen(item, key) }
                         )
                     }
                 }
@@ -721,7 +765,11 @@ private fun FeatureRow(icon: ImageVector, title: String, body: String) {
 private fun RecentList(
     items: List<JSONObject>,
     artworkUrls: Map<String, String>,
-    onSelectSong: (JSONObject, String?) -> Unit
+    onSelectSong: (JSONObject, String?) -> Unit,
+    revealedKey: String?,
+    deletingKey: String?,
+    onRevealChange: (String?) -> Unit,
+    onDelete: (JSONObject, String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.Top) {
         items.forEachIndexed { index, item ->
@@ -729,18 +777,40 @@ private fun RecentList(
             val track = item.optString("track", "Unknown track")
             val album = item.optString("album").takeIf { it.isNotBlank() && it != "null" }
             val artwork = artworkUrls["$artist|||$track"]
-            TrackRow(
-                track = track,
-                artist = artist,
-                album = album,
-                artwork = artwork,
-                trailing = formatListenTime(item.optString("listened_at")),
-                showDivider = index < items.lastIndex,
-                onClick = { onSelectSong(item, artwork) }
-            )
+            val rowKey = listenKey(item)
+            SwipeToDeleteScrobbleRow(
+                itemKey = rowKey,
+                enabled = item.optString("id").isNotBlank(),
+                revealed = revealedKey == rowKey,
+                deleting = deletingKey == rowKey,
+                onRevealChange = { open -> onRevealChange(if (open) rowKey else null) },
+                onDelete = { onDelete(item, rowKey) }
+            ) { _ ->
+                TrackRow(
+                    track = track,
+                    artist = artist,
+                    album = album,
+                    artwork = artwork,
+                    trailing = formatListenTime(item.optString("listened_at")),
+                    showDivider = index < items.lastIndex,
+                    onClick = { onSelectSong(item, artwork) }
+                )
+            }
         }
     }
 }
+
+private fun listenKey(item: JSONObject): String =
+    item.optString("id").ifBlank {
+        "${item.optString("artist")}|${item.optString("track")}|${item.optString("listened_at")}"
+    }
+
+private fun JSONArray.withoutListenId(listenId: String): JSONArray =
+    JSONArray(
+        (0 until length())
+            .mapNotNull { optJSONObject(it) }
+            .filter { it.optString("id") != listenId }
+    )
 
 @Composable
 private fun RecommendationRow(
