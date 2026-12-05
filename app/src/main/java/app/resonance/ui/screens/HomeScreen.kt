@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -519,7 +518,6 @@ fun HomeScreen(
                                         val previewPicks = allPicks.take(4)
                                         RecommendationGrid(
                                             items = previewPicks,
-                                            engineBadge = engineBadge,
                                             artworkUrls = artworkUrls,
                                             onSelectSong = { item, artwork ->
                                                 selectedSongJson = item.toString()
@@ -721,7 +719,6 @@ fun HomeScreen(
                                     )
                                     else -> RecommendationGrid(
                                         items = picks,
-                                        engineBadge = engineBadge,
                                         artworkUrls = artworkUrls,
                                         onSelectSong = { item, artwork ->
                                             selectedSongJson = item.toString()
@@ -903,7 +900,7 @@ private fun HomeHeader(
                 if (nowPlaying != null) {
                     Surface(
                         modifier = Modifier
-                            .widthIn(max = 178.dp)
+                            .widthIn(min = 128.dp, max = 216.dp)
                             .then(
                                 if (onOpenActiveTrack != null) {
                                     Modifier.clickable(role = Role.Button, onClick = onOpenActiveTrack)
@@ -1091,7 +1088,6 @@ private fun TodayBentoCard(
     onOpenStats: () -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.primaryContainer
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -1111,9 +1107,7 @@ private fun TodayBentoCard(
                 TodayMetricTile(
                     value = scrobbles,
                     label = "Scrobbles",
-                    fillFraction = 0.8f,
-                    fillColor = primaryColor,
-                    trackColor = trackColor,
+                    accentColor = primaryColor.copy(alpha = 0.72f),
                     onClick = onOpenStats,
                     modifier = Modifier.weight(1f)
                 )
@@ -1124,9 +1118,7 @@ private fun TodayBentoCard(
                 TodayMetricTile(
                     value = artists,
                     label = "Artists",
-                    fillFraction = 0.72f,
-                    fillColor = primaryColor,
-                    trackColor = trackColor,
+                    accentColor = primaryColor.copy(alpha = 0.72f),
                     onClick = onOpenStats,
                     modifier = Modifier.weight(1f)
                 )
@@ -1137,9 +1129,7 @@ private fun TodayBentoCard(
                 TodayMetricTile(
                     value = listening,
                     label = "Listening",
-                    fillFraction = 0.85f,
-                    fillColor = primaryColor,
-                    trackColor = trackColor,
+                    accentColor = primaryColor.copy(alpha = 0.72f),
                     onClick = onOpenStats,
                     modifier = Modifier.weight(1f)
                 )
@@ -1214,9 +1204,7 @@ private fun TodayBentoCard(
 private fun TodayMetricTile(
     value: String,
     label: String,
-    fillFraction: Float,
-    fillColor: Color,
-    trackColor: Color,
+    accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1247,19 +1235,11 @@ private fun TodayMetricTile(
         Box(
             modifier = Modifier
                 .padding(top = 4.dp)
-                .width(32.dp)
-                .height(4.dp)
+                .width(24.dp)
+                .height(3.dp)
                 .clip(CircleShape)
-                .background(trackColor)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(fillFraction)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(fillColor)
-            )
-        }
+                .background(accentColor)
+        )
     }
 }
 
@@ -1605,7 +1585,6 @@ private fun JSONArray.withoutListenId(listenId: String): JSONArray =
 @Composable
 private fun RecommendationGrid(
     items: List<JSONObject>,
-    engineBadge: String,
     artworkUrls: Map<String, String>,
     onSelectSong: (JSONObject, String?) -> Unit
 ) {
@@ -1624,7 +1603,6 @@ private fun RecommendationGrid(
                     val artwork = artworkUrls["$artist|||$track"]
                     RecommendationCard(
                         item = item,
-                        engineBadge = engineBadge,
                         artwork = artwork,
                         onClick = { onSelectSong(item, artwork) },
                         modifier = Modifier.weight(1f)
@@ -1641,7 +1619,6 @@ private fun RecommendationGrid(
 @Composable
 private fun RecommendationCard(
     item: JSONObject,
-    engineBadge: String,
     artwork: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1658,36 +1635,12 @@ private fun RecommendationCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-            ) {
-                ArtworkImage(
-                    model = artwork,
-                    contentDescription = "Artwork for $track by $artist",
-                    modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 16.dp
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.Black.copy(alpha = 0.7f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = engineBadge,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+            ArtworkImage(
+                model = artwork,
+                contentDescription = "Artwork for $track by $artist",
+                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                cornerRadius = 16.dp
+            )
             Column(
                 modifier = Modifier.padding(horizontal = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
