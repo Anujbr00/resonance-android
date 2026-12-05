@@ -101,7 +101,9 @@ fun HomeScreen(
     nowPlayingArtwork: String?,
     floatingBarBottomPadding: Dp,
     detectionEnabled: Boolean,
+    listenerConnected: Boolean,
     onEnableDetection: () -> Unit,
+    onReconnectListener: () -> Unit,
     onRequestLogin: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -311,6 +313,13 @@ fun HomeScreen(
                 }
                 if (!detectionEnabled) {
                     item { DetectionPrompt(onEnableDetection) }
+                } else if (!listenerConnected) {
+                    item {
+                        ListenerDisconnectedPrompt(
+                            onReconnect = onReconnectListener,
+                            onOpenSettings = onEnableDetection
+                        )
+                    }
                 }
                 if (error != null && recent != null) {
                     item { InlineMessage("Couldn't refresh. Showing your saved listening activity.", error = true) }
@@ -534,6 +543,50 @@ private fun DetectionPrompt(onEnableDetection: () -> Unit) {
         }
         Button(onClick = onEnableDetection, modifier = Modifier.fillMaxWidth()) {
             Text("Enable detection")
+        }
+    }
+}
+
+@Composable
+private fun ListenerDisconnectedPrompt(
+    onReconnect: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    ResonanceCard(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
+        contentPadding = PaddingValues(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Amber.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.GraphicEq, null, tint = Amber, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Listener disconnected", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Notification access is granted, but the detection service is not connected right now.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = onReconnect, modifier = Modifier.weight(1f)) {
+                Text("Reconnect")
+            }
+            TextButton(onClick = onOpenSettings) {
+                Text("Settings")
+            }
         }
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -114,6 +115,10 @@ fun ProfileScreen(
     profileLoading: Boolean,
     pendingCount: Int,
     detectionEnabled: Boolean,
+    listenerConnected: Boolean,
+    batteryOptimizationExempt: Boolean,
+    onRequestBatteryOptimizationExemption: () -> Unit,
+    onReconnectListener: () -> Unit,
     accentKey: String,
     onAccentChange: (String) -> Unit,
     themeModeKey: String,
@@ -220,13 +225,14 @@ fun ProfileScreen(
                 item { SectionHeader("This device") }
                 item {
                     SettingsCard {
-                        SettingRow(
-                            icon = Icons.Rounded.GraphicEq,
-                            title = "Music detection",
-                            subtitle = if (detectionEnabled) "Notification access granted"
-                            else "Grant notification access after signing in",
-                            tint = if (detectionEnabled) MaterialTheme.colorScheme.primary else Amber,
-                            onClick = onEnableDetection
+                        DetectionSettingsRows(
+                            detectionEnabled = detectionEnabled,
+                            listenerConnected = listenerConnected,
+                            batteryOptimizationExempt = batteryOptimizationExempt,
+                            signedIn = false,
+                            onEnableDetection = onEnableDetection,
+                            onReconnectListener = onReconnectListener,
+                            onRequestBatteryOptimizationExemption = onRequestBatteryOptimizationExemption
                         )
                         IndentedDivider()
                         SettingRow(
@@ -277,14 +283,14 @@ fun ProfileScreen(
                 item { SectionHeader("Scrobbling") }
                 item {
                     SettingsCard {
-                        SettingRow(
-                            icon = Icons.Rounded.GraphicEq,
-                            title = "Music detection",
-                            subtitle = if (detectionEnabled) "Notification access granted"
-                            else "Needs notification access",
-                            tint = if (detectionEnabled) MaterialTheme.colorScheme.primary else Amber,
-                            trailing = if (detectionEnabled) "Manage" else "Enable",
-                            onClick = onEnableDetection
+                        DetectionSettingsRows(
+                            detectionEnabled = detectionEnabled,
+                            listenerConnected = listenerConnected,
+                            batteryOptimizationExempt = batteryOptimizationExempt,
+                            signedIn = true,
+                            onEnableDetection = onEnableDetection,
+                            onReconnectListener = onReconnectListener,
+                            onRequestBatteryOptimizationExemption = onRequestBatteryOptimizationExemption
                         )
                         IndentedDivider()
                         SettingRow(
@@ -980,6 +986,47 @@ private fun AccentSwatch(option: AccentOption, selected: Boolean, onClick: () ->
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+@Composable
+private fun DetectionSettingsRows(
+    detectionEnabled: Boolean,
+    listenerConnected: Boolean,
+    batteryOptimizationExempt: Boolean,
+    signedIn: Boolean,
+    onEnableDetection: () -> Unit,
+    onReconnectListener: () -> Unit,
+    onRequestBatteryOptimizationExemption: () -> Unit
+) {
+    SettingRow(
+        icon = Icons.Rounded.GraphicEq,
+        title = "Music detection",
+        subtitle = when {
+            !detectionEnabled -> if (signedIn) "Needs notification access" else "Grant notification access after signing in"
+            !listenerConnected -> "Access granted · listener disconnected"
+            else -> "Connected · listening for playback"
+        },
+        tint = if (detectionEnabled && listenerConnected) MaterialTheme.colorScheme.primary else Amber,
+        trailing = when {
+            !detectionEnabled -> "Enable"
+            !listenerConnected -> "Reconnect"
+            else -> "Manage"
+        },
+        onClick = if (detectionEnabled && !listenerConnected) onReconnectListener else onEnableDetection
+    )
+    IndentedDivider()
+    SettingRow(
+        icon = Icons.Rounded.BatteryChargingFull,
+        title = "Background battery access",
+        subtitle = if (batteryOptimizationExempt) {
+            "Unrestricted · won't pause detection"
+        } else {
+            "Optimized · may pause detection in background"
+        },
+        tint = if (batteryOptimizationExempt) MaterialTheme.colorScheme.primary else Amber,
+        trailing = if (batteryOptimizationExempt) "Allowed" else "Allow",
+        onClick = onRequestBatteryOptimizationExemption
+    )
 }
 
 @Composable

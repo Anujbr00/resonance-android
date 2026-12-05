@@ -5,11 +5,14 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +43,7 @@ import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     private var detectionAccessGranted by mutableStateOf(false)
+    private var batteryOptimizationExempt by mutableStateOf(true)
     private var updateStatus by mutableStateOf<AppUpdateStatus>(AppUpdateStatus.Idle)
 
     private fun checkForUpdates(manual: Boolean) {
@@ -106,9 +110,42 @@ class MainActivity : ComponentActivity() {
         detectionAccessGranted = readDetectionAccess()
     }
 
+    private fun readBatteryOptimizationExempt(): Boolean {
+        val powerManager = getSystemService(PowerManager::class.java) ?: return true
+        return powerManager.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun refreshBatteryOptimizationExempt() {
+        batteryOptimizationExempt = readBatteryOptimizationExempt()
+    }
+
+    private fun requestRebindListener() {
+        if (!detectionAccessGranted) return
+        val component = ComponentName(this, MediaSessionListener::class.java)
+        runCatching { NotificationListenerService.requestRebind(component) }
+    }
+
+    private fun requestBatteryOptimizationExemption() {
+        val directIntent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:$packageName")
+        )
+        try {
+            startActivity(directIntent)
+        } catch (_: Exception) {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         refreshDetectionAccess()
+        refreshBatteryOptimizationExempt()
+        if (detectionAccessGranted && !MediaSessionListener.isConnected.value) {
+            requestRebindListener()
+        }
         checkForUpdates(manual = false)
     }
 
@@ -116,6 +153,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         refreshDetectionAccess()
+        refreshBatteryOptimizationExempt()
         restoreCachedUpdate()
 
         val store = SecureStore(applicationContext)
@@ -141,6 +179,7 @@ class MainActivity : ComponentActivity() {
             var accentKey by rememberSaveable { mutableStateOf(store.accentKey()) }
             var themeModeKey by rememberSaveable { mutableStateOf(store.themeModeKey()) }
             var serverUrl by rememberSaveable { mutableStateOf(store.baseUrl()) }
+            val listenerConnected by MediaSessionListener.isConnected.collectAsState()
             ResonanceTheme(
                 accent = AccentOption.fromKey(accentKey),
                 mode = ThemeMode.fromKey(themeModeKey)
@@ -169,6 +208,10 @@ class MainActivity : ComponentActivity() {
                         store.clearSession()
                     },
                     detectionAccessGranted = { detectionAccessGranted },
+                    listenerConnected = listenerConnected,
+                    batteryOptimizationExempt = batteryOptimizationExempt,
+                    onRequestBatteryOptimizationExemption = ::requestBatteryOptimizationExemption,
+                    onReconnectListener = ::requestRebindListener,
                     updateStatus = updateStatus,
                     onCheckForUpdates = { checkForUpdates(manual = true) },
                     onOpenRelease = { releaseUrl ->
