@@ -2,6 +2,7 @@ package app.resonance.ui.screens
 
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,23 +30,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,10 +60,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,7 +85,7 @@ import app.resonance.ui.components.memberSince
 import org.json.JSONObject
 import java.util.Locale
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FriendProfileView(
     profile: ResonanceApi.Profile?,
@@ -132,6 +142,7 @@ fun FriendProfileView(
     onFollowToggle: () -> Unit
 ) {
     var showNowPlayingSheet by rememberSaveable { mutableStateOf(false) }
+    var showOverlapSheet by rememberSaveable { mutableStateOf(false) }
     var selectedTrackTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTrackArtist by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTrackAlbum by rememberSaveable { mutableStateOf<String?>(null) }
@@ -225,6 +236,7 @@ fun FriendProfileView(
                     headerTitle = headerTitle,
                     showBack = showBack,
                     isSelf = isSelf,
+                    isLive = hasNowPlaying,
                     following = following,
                     followingKnown = followingKnown,
                     actionLoading = actionLoading,
@@ -260,6 +272,9 @@ fun FriendProfileView(
                         currentAvatar = currentAvatar,
                         otherUsername = friendLabel,
                         otherAvatar = profile.avatar,
+                        onClick = if (overlapSummary != null || sharedArtists.isNotEmpty()) {
+                            { showOverlapSheet = true }
+                        } else null,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
                     )
                 }
@@ -309,9 +324,14 @@ fun FriendProfileView(
                                 onSelect = onPeriodChange
                             )
                             if (!isSelf) {
-                                CompareWithMeRow(
+                                val periodLabel = periodOptions.firstOrNull { it.first == period }?.second
+                                    ?: period.replaceFirstChar { it.uppercase(Locale.ROOT) }
+                                CompareWithMeCard(
                                     checked = compareWithMe,
-                                    onCheckedChange = onCompareWithMeChange
+                                    onCheckedChange = onCompareWithMeChange,
+                                    friendLabel = friendLabel,
+                                    currentUsername = currentUsername,
+                                    filterLabel = "${statsView.label} · $periodLabel"
                                 )
                             }
                         }
@@ -450,6 +470,63 @@ fun FriendProfileView(
 
                     when (scrobblesView) {
                         FriendScrobblesView.RECENT -> {
+                            if (recentScrobbles.isNotEmpty() || hasNowPlaying) {
+                                item(key = "scrobbles-recent-header") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Recent Scrobbles",
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            val subtitle = profile.scrobbleCount?.let {
+                                                "${formatCount(it)} total plays by $friendLabel"
+                                            } ?: "Latest listens by $friendLabel"
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (hasNowPlaying) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                                    .border(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                                        RoundedCornerShape(50)
+                                                    )
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Live feed",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if (hasNowPlaying) {
                                 item(key = "scrobbles-now-playing") {
                                     Box(Modifier.padding(horizontal = 16.dp)) {
@@ -611,6 +688,74 @@ fun FriendProfileView(
                             }
                         }
                     } else {
+                        item(key = "common-summary-card") {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        val compatHeader = overlapSummary?.compatScore?.let {
+                                            "$it COMPATIBILITY"
+                                        } ?: "SHARED TASTE"
+                                        Text(
+                                            text = compatHeader,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.6.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "${formatCount(sharedArtists.size.toLong())} Shared Artists",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Mutual favorites across your libraries",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .border(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                                RoundedCornerShape(14.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = formatCount(sharedArtists.size.toLong()),
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         val targetsByName = commonArtistTargets.associateBy {
                             it.name.lowercase(Locale.ROOT)
                         }
@@ -679,6 +824,22 @@ fun FriendProfileView(
             }
         )
     }
+
+    if (showOverlapSheet && !isSelf) {
+        FriendTasteOverlapSheet(
+            currentUsername = currentUsername,
+            currentAvatar = currentAvatar,
+            friendLabel = friendLabel,
+            friendAvatar = profile?.avatar,
+            summary = overlapSummary,
+            sharedArtists = sharedArtists,
+            onViewCommon = {
+                showOverlapSheet = false
+                onMainTabChange(FriendMainTab.COMMON)
+            },
+            onDismiss = { showOverlapSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -690,16 +851,20 @@ private fun FriendHeaderTopBarOnly(
     onOpenSettings: (() -> Unit)?,
     loading: Boolean
 ) {
+    val bgColor = MaterialTheme.colorScheme.background
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(104.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        bgColor
+                    )
+                )
+            )
     ) {
-        HorizontalDivider(
-            modifier = Modifier.align(Alignment.BottomCenter),
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
         HeaderOverlayControls(
             title = title,
             showBack = showBack,
@@ -718,6 +883,7 @@ private fun FriendDiscordHeader(
     headerTitle: String,
     showBack: Boolean,
     isSelf: Boolean,
+    isLive: Boolean,
     following: Boolean,
     followingKnown: Boolean,
     actionLoading: Boolean,
@@ -728,6 +894,8 @@ private fun FriendDiscordHeader(
     onFollowToggle: () -> Unit
 ) {
     val bgColor = MaterialTheme.colorScheme.background
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val member = memberSince(profile.createdAt)?.removePrefix("Member since ")
     val displayName = profile.displayName?.takeIf { it.isNotBlank() } ?: profile.username
     val metaLine = buildList {
@@ -737,12 +905,11 @@ private fun FriendDiscordHeader(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // 104 dp blurred, darkened cover banner with zero text over the image itself
+            // Seamless atmospheric top banner fading cleanly into the screen background
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .height(128.dp)
             ) {
                 if (!bannerArtwork.isNullOrBlank()) {
                     ArtworkImage(
@@ -750,9 +917,10 @@ private fun FriendDiscordHeader(
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
+                            .alpha(0.55f)
                             .then(
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    Modifier.blur(20.dp)
+                                    Modifier.blur(24.dp)
                                 } else {
                                     Modifier
                                 }
@@ -765,16 +933,11 @@ private fun FriendDiscordHeader(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = 0.30f),
-                                    bgColor.copy(alpha = 0.72f)
-                                )
+                                0.0f to tertiaryColor.copy(alpha = 0.24f),
+                                0.45f to primaryColor.copy(alpha = 0.14f),
+                                1.0f to bgColor
                             )
                         )
-                )
-                HorizontalDivider(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    color = MaterialTheme.colorScheme.outlineVariant
                 )
             }
 
@@ -787,26 +950,48 @@ private fun FriendDiscordHeader(
                 loading = loading
             )
 
-            // 76 dp avatar overlapping banner bottom edge + 44 dp Follow/Following pill
+            // Gradient-ring 76 dp avatar overlapping header fade + 44 dp Follow/Following pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 64.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 66.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(CircleShape)
-                        .background(bgColor)
-                        .padding(4.dp)
-                ) {
-                    Avatar(
-                        image = profile.avatar,
-                        name = displayName,
-                        size = 76.dp
-                    )
+                Box(modifier = Modifier.size(84.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(tertiaryColor.copy(alpha = 0.8f), primaryColor.copy(alpha = 0.75f))
+                                )
+                            )
+                            .padding(2.5.dp)
+                            .clip(CircleShape)
+                            .background(bgColor)
+                            .padding(2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Avatar(
+                            image = profile.avatar,
+                            name = displayName,
+                            size = 76.dp
+                        )
+                    }
+                    if (isLive) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .align(Alignment.BottomEnd)
+                                .clip(CircleShape)
+                                .background(bgColor)
+                                .padding(2.5.dp)
+                                .clip(CircleShape)
+                                .background(primaryColor)
+                        )
+                    }
                 }
 
                 if (!isSelf && followingKnown) {
@@ -890,14 +1075,19 @@ private fun FriendDiscordHeader(
                 if (profile.isAdmin) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                RoundedCornerShape(50)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "Admin",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Bold
                             ),
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -1012,60 +1202,64 @@ private fun FriendTasteOverlapCard(
     currentAvatar: String?,
     otherUsername: String,
     otherAvatar: String?,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val cardColor = MaterialTheme.colorScheme.surfaceContainer
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = RoundedCornerShape(24.dp),
         color = cardColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(modifier = Modifier.width(64.dp).height(36.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .align(Alignment.CenterStart)
-                ) {
-                    Avatar(
-                        image = currentAvatar,
-                        name = currentUsername,
-                        size = 36.dp
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .align(Alignment.CenterEnd)
-                        .clip(CircleShape)
-                        .border(2.dp, cardColor, CircleShape)
-                ) {
-                    Avatar(
-                        image = otherAvatar,
-                        name = otherUsername,
-                        size = 36.dp
-                    )
-                }
-            }
+            OverlappingAvatarPair(
+                firstImage = currentAvatar,
+                firstName = currentUsername,
+                secondImage = otherAvatar,
+                secondName = otherUsername,
+                borderColor = cardColor,
+                avatarSize = 40.dp
+            )
 
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = "Taste overlap",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Taste overlap",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (onClick != null) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
                 val subtitle = when {
                     summary != null -> buildList {
                         add(summary.rating)
@@ -1089,9 +1283,9 @@ private fun FriendTasteOverlapCard(
                     Text(
                         text = summary.compatScore,
                         style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = 30.sp,
-                            lineHeight = 32.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 26.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.ExtraBold,
                             fontFeatureSettings = "tnum"
                         ),
                         color = MaterialTheme.colorScheme.primary
@@ -1187,11 +1381,22 @@ private fun <T> SubOptionChipRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(50))
                         .background(
                             if (isSelected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.surfaceContainer
+                        )
+                        .then(
+                            if (!isSelected) {
+                                Modifier.border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(50)
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
@@ -1220,8 +1425,9 @@ private fun CompactPeriodRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -1231,21 +1437,10 @@ private fun CompactPeriodRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 36.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest
                         else Color.Transparent
-                    )
-                    .then(
-                        if (isSelected) {
-                            Modifier.border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                        } else {
-                            Modifier
-                        }
                     )
                     .clickable(role = Role.RadioButton) { onSelect(key) },
                 contentAlignment = Alignment.Center
@@ -1253,7 +1448,7 @@ private fun CompactPeriodRow(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     ),
                     color = if (isSelected) MaterialTheme.colorScheme.onSurface
                     else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1264,31 +1459,301 @@ private fun CompactPeriodRow(
 }
 
 @Composable
-private fun CompareWithMeRow(
+private fun CompareWithMeCard(
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    friendLabel: String,
+    currentUsername: String,
+    filterLabel: String
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val friendColor = MaterialTheme.colorScheme.primary
+    val selfColor = MaterialTheme.colorScheme.tertiary
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Text(
-            text = "Compare with me",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clickable(role = Role.Switch) { onCheckedChange(!checked) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Compare with me",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (checked) {
+                            "Overlaying $currentUsername's listening fingerprint"
+                        } else {
+                            "Showing $friendLabel's stats only"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(friendColor)
+                        )
+                        Text(
+                            text = friendLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = friendColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.alpha(if (checked) 1f else 0.4f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Canvas(modifier = Modifier.width(14.dp).height(2.dp)) {
+                            drawLine(
+                                color = selfColor,
+                                start = Offset(0f, size.height / 2f),
+                                end = Offset(size.width, size.height / 2f),
+                                strokeWidth = 2.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(
+                                    floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+                                    0f
+                                )
+                            )
+                        }
+                        Text(
+                            text = "You ($currentUsername)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = selfColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Text(
+                    text = filterLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlappingAvatarPair(
+    firstImage: String?,
+    firstName: String,
+    secondImage: String?,
+    secondName: String,
+    borderColor: Color,
+    avatarSize: Dp
+) {
+    val pairWidth = avatarSize + (avatarSize * 0.65f)
+    Box(modifier = Modifier.width(pairWidth).height(avatarSize)) {
+        Box(
+            modifier = Modifier
+                .size(avatarSize)
+                .align(Alignment.CenterStart)
+                .clip(CircleShape)
+                .border(2.dp, borderColor, CircleShape)
+        ) {
+            Avatar(
+                image = firstImage,
+                name = firstName,
+                size = avatarSize
             )
-        )
+        }
+        Box(
+            modifier = Modifier
+                .size(avatarSize)
+                .align(Alignment.CenterEnd)
+                .clip(CircleShape)
+                .border(2.dp, borderColor, CircleShape)
+        ) {
+            Avatar(
+                image = secondImage,
+                name = secondName,
+                size = avatarSize
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FriendTasteOverlapSheet(
+    currentUsername: String,
+    currentAvatar: String?,
+    friendLabel: String,
+    friendAvatar: String?,
+    summary: TasteOverlapSummary?,
+    sharedArtists: List<String>,
+    onViewCommon: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OverlappingAvatarPair(
+                    firstImage = currentAvatar,
+                    firstName = currentUsername,
+                    secondImage = friendAvatar,
+                    secondName = friendLabel,
+                    borderColor = MaterialTheme.colorScheme.surfaceContainer,
+                    avatarSize = 40.dp
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Taste overlap",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$currentUsername × $friendLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                summary?.compatScore?.let { score ->
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = score,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = summary.rating,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (sharedArtists.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Top shared artists (${formatCount(sharedArtists.size.toLong())})",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        sharedArtists.take(5).forEachIndexed { idx, artist ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFeatureSettings = "tnum",
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = artist,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+                Button(
+                    onClick = onViewCommon,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(24.dp)
+                ) {
+                    Text("View all shared artists")
+                }
+            }
+        }
     }
 }
 
