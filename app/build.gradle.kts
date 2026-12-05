@@ -16,6 +16,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
     buildTypes {
         debug {
@@ -32,6 +33,14 @@ android {
         val apiBase = (project.findProperty("resonanceApiBase") as String?)
             ?: "https://resonance.env.pm"
         buildConfigField("String", "API_BASE_URL", "\"$apiBase\"")
+
+        // Public Discord application used for the optional rich-presence integration.
+        // Override with -PresonanceDiscordAppId=<id> for a fork or a private build.
+        val discordAppId = (project.findProperty("resonanceDiscordAppId") as String?)
+            ?.trim()
+            ?.takeIf { it.matches(Regex("\\d{15,21}")) }
+            ?: "1578792091247579369"
+        buildConfigField("String", "DISCORD_APP_ID", "\"$discordAppId\"")
     }
 }
 dependencies {

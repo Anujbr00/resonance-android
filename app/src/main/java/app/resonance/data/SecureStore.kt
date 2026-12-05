@@ -3,6 +3,8 @@ package app.resonance.data
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import app.resonance.BuildConfig
+import app.resonance.discord.isValidDiscordApplicationId
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -124,6 +126,18 @@ class SecureStore(context: Context) {
         val user = username() ?: return
         prefs.edit().putBoolean("share_now_playing_$user", enabled).apply()
     }
+
+    /** Optional Discord Rich Presence. Device-level and off by default. */
+    fun discordRpcEnabled(): Boolean =
+        prefs.getBoolean("discord_rpc_enabled", false)
+
+    fun setDiscordRpcEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("discord_rpc_enabled", enabled).apply()
+    }
+
+    /** The public Discord application ID baked into this build, if it is valid. */
+    fun discordRpcApplicationId(): String? =
+        BuildConfig.DISCORD_APP_ID.takeIf(::isValidDiscordApplicationId)
 
     fun scrobbleThresholdPercent(): Int =
         prefs.getInt("scrobble_threshold_percent", 50).coerceIn(10, 100)
