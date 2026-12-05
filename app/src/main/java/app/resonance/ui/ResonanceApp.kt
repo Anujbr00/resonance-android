@@ -151,7 +151,7 @@ private val Destinations = listOf(
     Destination(0, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
     Destination(1, "Stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart),
     Destination(2, "History", Icons.Rounded.History, Icons.Outlined.History),
-    Destination(CommunityDestinationId, "Community", Icons.Rounded.PeopleAlt, Icons.Outlined.PeopleAlt),
+    Destination(CommunityDestinationId, "Friends", Icons.Rounded.PeopleAlt, Icons.Outlined.PeopleAlt),
     Destination(ProfileDestinationId, "Profile", Icons.Rounded.Person, Icons.Outlined.Person)
 )
 
