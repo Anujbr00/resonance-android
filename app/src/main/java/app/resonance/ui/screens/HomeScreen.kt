@@ -1512,16 +1512,19 @@ private fun RecentTracksCard(
     onRevealChange: (String?) -> Unit,
     onDelete: (JSONObject, String) -> Unit
 ) {
+    val cardColor = MaterialTheme.colorScheme.surfaceContainer
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp)),
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = cardColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.Top
         ) {
             items.forEachIndexed { index, item ->
@@ -1538,13 +1541,14 @@ private fun RecentTracksCard(
                     enabled = item.optString("id").isNotBlank(),
                     revealed = revealedKey == rowKey,
                     deleting = deletingKey == rowKey,
+                    foregroundColor = cardColor,
                     onRevealChange = { open -> onRevealChange(if (open) rowKey else null) },
                     onDelete = { onDelete(item, rowKey) }
-                ) { _ ->
+                ) { wrapClick ->
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .then(
                                 if (isActiveTrack) {
                                     Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
@@ -1552,7 +1556,7 @@ private fun RecentTracksCard(
                                     Modifier
                                 }
                             )
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = if (isActiveTrack) 6.dp else 0.dp)
                     ) {
                         TrackRow(
                             track = track,
@@ -1561,7 +1565,7 @@ private fun RecentTracksCard(
                             artwork = artwork,
                             trailing = formatListenTime(item.optString("listened_at")),
                             showDivider = index < items.lastIndex,
-                            onClick = { onSelectSong(item, artwork) }
+                            onClick = wrapClick { onSelectSong(item, artwork) }
                         )
                     }
                 }
