@@ -128,7 +128,7 @@ private data class CommunitySearchHit(
     val following: Boolean
 )
 
-private val CommunityPeriods = listOf(
+internal val CommunityPeriods = listOf(
     "week" to "Week",
     "month" to "Month",
     "year" to "Year",
@@ -1481,7 +1481,7 @@ private fun ProfileSkeletonShape(
     )
 }
 
-private fun publicArtworkTargets(
+internal fun publicArtworkTargets(
     recap: JSONObject,
     profileUsername: String
 ): List<FriendArtworkTarget> = buildList {
@@ -1544,7 +1544,7 @@ private fun publicArtworkTargets(
     }
 }.distinctBy { it.cacheKey }
 
-private fun communityArtworkKey(
+internal fun communityArtworkKey(
     profileUsername: String,
     kind: String,
     name: String,
@@ -1552,7 +1552,7 @@ private fun communityArtworkKey(
 ): String =
     "community|$profileUsername|$kind|${name.lowercase(Locale.ROOT)}|${artist.lowercase(Locale.ROOT)}"
 
-private fun String.isCommunityArtwork(): Boolean =
+internal fun String.isCommunityArtwork(): Boolean =
     startsWith("http", ignoreCase = true) || startsWith("data:image/", ignoreCase = true)
 
 private fun parseSocialUsernames(response: JSONObject, section: String): List<String> {

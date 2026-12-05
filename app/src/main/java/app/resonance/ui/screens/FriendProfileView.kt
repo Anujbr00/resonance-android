@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -122,6 +123,9 @@ fun FriendProfileView(
     profileArtworkUrls: Map<String, String>,
     recentArtworkUrls: Map<String, String>,
     floatingBarBottomPadding: Dp,
+    headerTitle: String = "Friends",
+    showBack: Boolean = true,
+    onOpenSettings: (() -> Unit)? = null,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onFollowToggle: () -> Unit
@@ -154,7 +158,14 @@ fun FriendProfileView(
                 contentPadding = PaddingValues(bottom = 28.dp + floatingBarBottomPadding)
             ) {
                 item {
-                    FriendHeaderTopBarOnly(onBack = onBack, onRefresh = onRefresh, loading = true)
+                    FriendHeaderTopBarOnly(
+                        title = headerTitle,
+                        showBack = showBack,
+                        onBack = onBack,
+                        onRefresh = onRefresh,
+                        onOpenSettings = onOpenSettings,
+                        loading = true
+                    )
                 }
                 item {
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -171,7 +182,14 @@ fun FriendProfileView(
                 contentPadding = PaddingValues(bottom = 28.dp + floatingBarBottomPadding)
             ) {
                 item {
-                    FriendHeaderTopBarOnly(onBack = onBack, onRefresh = onRefresh, loading = loading)
+                    FriendHeaderTopBarOnly(
+                        title = headerTitle,
+                        showBack = showBack,
+                        onBack = onBack,
+                        onRefresh = onRefresh,
+                        onOpenSettings = onOpenSettings,
+                        loading = loading
+                    )
                 }
                 if (error != null) {
                     item {
@@ -203,6 +221,8 @@ fun FriendProfileView(
                 FriendDiscordHeader(
                     profile = profile,
                     bannerArtwork = nowPlayingArtwork ?: profile.avatar,
+                    headerTitle = headerTitle,
+                    showBack = showBack,
                     isSelf = isSelf,
                     following = following,
                     followingKnown = followingKnown,
@@ -210,6 +230,7 @@ fun FriendProfileView(
                     loading = loading,
                     onBack = onBack,
                     onRefresh = onRefresh,
+                    onOpenSettings = onOpenSettings,
                     onFollowToggle = onFollowToggle
                 )
             }
@@ -243,9 +264,21 @@ fun FriendProfileView(
                 }
             }
 
+            val visibleTabs = if (isSelf) {
+                listOf(FriendMainTab.STATS, FriendMainTab.SCROBBLES)
+            } else {
+                FriendMainTab.entries
+            }
+            val activeTab = if (isSelf && mainTab == FriendMainTab.COMMON) {
+                FriendMainTab.STATS
+            } else {
+                mainTab
+            }
+
             stickyHeader(key = "friend-main-tabs") {
                 FriendMainTabBar(
-                    selected = mainTab,
+                    tabs = visibleTabs,
+                    selected = activeTab,
                     onSelect = onMainTabChange,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -254,7 +287,7 @@ fun FriendProfileView(
                 )
             }
 
-            when (mainTab) {
+            when (activeTab) {
                 FriendMainTab.STATS -> {
                     item(key = "stats-sub-options") {
                         Column(
@@ -431,15 +464,7 @@ fun FriendProfileView(
                                 }
                             }
                             when {
-                                isSelf -> item(key = "self-recent-note") {
-                                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                        InlineMessage(
-                                            "Your full listen history is in the History tab.",
-                                            error = false
-                                        )
-                                    }
-                                }
-                                recentScrobblesLoading -> item(key = "recent-loading") {
+                                recentScrobblesLoading && recentScrobbles.isEmpty() -> item(key = "recent-loading") {
                                     Text(
                                         "Loading recent scrobbles…",
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -447,7 +472,7 @@ fun FriendProfileView(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                recentScrobblesError != null -> item(key = "recent-error") {
+                                recentScrobblesError != null && recentScrobbles.isEmpty() -> item(key = "recent-error") {
                                     Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                                         InlineMessage(recentScrobblesError, error = true)
                                     }
@@ -655,8 +680,11 @@ fun FriendProfileView(
 
 @Composable
 private fun FriendHeaderTopBarOnly(
+    title: String,
+    showBack: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
     loading: Boolean
 ) {
     Box(
@@ -670,8 +698,11 @@ private fun FriendHeaderTopBarOnly(
             color = MaterialTheme.colorScheme.outlineVariant
         )
         HeaderOverlayControls(
+            title = title,
+            showBack = showBack,
             onBack = onBack,
             onRefresh = onRefresh,
+            onOpenSettings = onOpenSettings,
             loading = loading
         )
     }
@@ -681,6 +712,8 @@ private fun FriendHeaderTopBarOnly(
 private fun FriendDiscordHeader(
     profile: ResonanceApi.Profile,
     bannerArtwork: String?,
+    headerTitle: String,
+    showBack: Boolean,
     isSelf: Boolean,
     following: Boolean,
     followingKnown: Boolean,
@@ -688,6 +721,7 @@ private fun FriendDiscordHeader(
     loading: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
     onFollowToggle: () -> Unit
 ) {
     val bgColor = MaterialTheme.colorScheme.background
@@ -742,8 +776,11 @@ private fun FriendDiscordHeader(
             }
 
             HeaderOverlayControls(
+                title = headerTitle,
+                showBack = showBack,
                 onBack = onBack,
                 onRefresh = onRefresh,
+                onOpenSettings = onOpenSettings,
                 loading = loading
             )
 
@@ -878,8 +915,11 @@ private fun FriendDiscordHeader(
 
 @Composable
 private fun HeaderOverlayControls(
+    title: String,
+    showBack: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
     loading: Boolean
 ) {
     Row(
@@ -888,24 +928,26 @@ private fun HeaderOverlayControls(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .clickable(role = Role.Button, onClick = onBack),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back to Friends",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
+        if (showBack) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(role = Role.Button, onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back to Friends",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
         }
-        Spacer(Modifier.width(12.dp))
         Text(
-            text = "Friends",
+            text = title,
             style = MaterialTheme.typography.titleLarge.copy(
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Medium
@@ -913,27 +955,46 @@ private fun HeaderOverlayControls(
             color = Color.White,
             modifier = Modifier.weight(1f)
         )
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .clickable(enabled = !loading, role = Role.Button, onClick = onRefresh),
-            contentAlignment = Alignment.Center
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = Color.White
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh profile",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(enabled = !loading, role = Role.Button, onClick = onRefresh),
+                contentAlignment = Alignment.Center
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh profile",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            if (onOpenSettings != null) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(role = Role.Button, onClick = onOpenSettings),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -1045,6 +1106,7 @@ private fun FriendTasteOverlapCard(
 
 @Composable
 private fun FriendMainTabBar(
+    tabs: List<FriendMainTab>,
     selected: FriendMainTab,
     onSelect: (FriendMainTab) -> Unit,
     modifier: Modifier = Modifier
@@ -1056,7 +1118,7 @@ private fun FriendMainTabBar(
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            FriendMainTab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 val isSelected = tab == selected
                 Box(
                     modifier = Modifier
