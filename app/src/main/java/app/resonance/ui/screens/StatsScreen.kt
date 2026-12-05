@@ -2,8 +2,8 @@ package app.resonance.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,7 +46,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -192,7 +195,7 @@ fun StatsScreen(
             item {
                 DestinationTitle(
                     title = "Statistics",
-                    subtitle = "A portrait of your listening.",
+                    subtitle = "A portrait of your listening",
                     trailing = {
                         if (recap != null) {
                             TextButton(
@@ -336,12 +339,12 @@ private fun OverviewCard(data: JSONObject, period: String) {
                 Eyebrow(periodLabel(period) + " · plays")
                 Text(
                     text = formatCount(plays),
-                    style = MaterialTheme.typography.displayLarge,
+                    style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
                     text = "$daysActive active ${if (daysActive == 1L) "day" else "days"}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -349,12 +352,12 @@ private fun OverviewCard(data: JSONObject, period: String) {
                 Eyebrow("Listening")
                 Text(
                     text = formatMinutes(minutes),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
                     text = String.format(Locale.US, "%.1f plays/day", avg),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -478,32 +481,39 @@ private fun ActivityHeatmap(weeks: List<List<Int?>>) {
                     }
                 }
             }
-            Row(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(gap)
+            val primaryColor = MaterialTheme.colorScheme.primary
+            val emptyColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            val cellCorner = 2.5.dp
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(cell * 7 + gap * 6)
             ) {
+                val cellPx = cell.toPx()
+                val gapPx = gap.toPx()
+                val cornerPx = cellCorner.toPx()
+                val strokePx = 1.dp.toPx()
                 weeks.forEachIndexed { weekIndex, week ->
-                    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                        week.forEachIndexed { dayIndex, count ->
-                            val shape = RoundedCornerShape(2.5.dp)
-                            val isToday = weekIndex == weeks.lastIndex &&
-                                dayIndex == todayIndex && count != null
-                            Box(
-                                Modifier
-                                    .size(cell)
-                                    .clip(shape)
-                                    .background(
-                                        if (count == null) Color.Transparent
-                                        else heatColor(count, max)
-                                    )
-                                    .then(
-                                        if (isToday) Modifier.border(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.primary,
-                                            shape
-                                        ) else Modifier
-                                    )
+                    val x = weekIndex * (cellPx + gapPx)
+                    week.forEachIndexed { dayIndex, count ->
+                        if (count != null) {
+                            val y = dayIndex * (cellPx + gapPx)
+                            val fillColor = heatColorValue(count, max, primaryColor, emptyColor)
+                            drawRoundRect(
+                                color = fillColor,
+                                topLeft = Offset(x, y),
+                                size = Size(cellPx, cellPx),
+                                cornerRadius = CornerRadius(cornerPx, cornerPx)
                             )
+                            if (weekIndex == weeks.lastIndex && dayIndex == todayIndex) {
+                                drawRoundRect(
+                                    color = primaryColor,
+                                    topLeft = Offset(x, y),
+                                    size = Size(cellPx, cellPx),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                    style = Stroke(width = strokePx)
+                                )
+                            }
                         }
                     }
                 }
@@ -579,21 +589,31 @@ private fun ListeningClockCard(clock: JSONArray?) {
                 }
                 highest
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                for (hour in 0 until minOf(24, clock.length())) {
-                    val days = clock.optJSONArray(hour)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val hours = minOf(24, clock.length())
+            val primaryColor = MaterialTheme.colorScheme.primary
+            val emptyColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val gap = 2.dp
+                val cell = ((maxWidth - gap * 23) / 24).coerceAtLeast(2.dp)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(cell * 7 + gap * 6)
+                ) {
+                    val gapPx = gap.toPx()
+                    val cellPx = ((size.width - gapPx * 23f) / 24f).coerceAtLeast(1f)
+                    val cornerPx = 1.5.dp.toPx()
+                    for (hour in 0 until hours) {
+                        val days = clock.optJSONArray(hour)
+                        val x = hour * (cellPx + gapPx)
                         for (day in 0..6) {
                             val count = days?.optInt(day, 0) ?: 0
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(1.5.dp))
-                                    .background(heatColor(count, max))
+                            val y = day * (cellPx + gapPx)
+                            drawRoundRect(
+                                color = heatColorValue(count, max, primaryColor, emptyColor),
+                                topLeft = Offset(x, y),
+                                size = Size(cellPx, cellPx),
+                                cornerRadius = CornerRadius(cornerPx, cornerPx)
                             )
                         }
                     }
@@ -662,7 +682,7 @@ private fun RankedCard(items: JSONArray, kind: String) {
                         )
                         Text(
                             text = formatCount(plays),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -713,7 +733,10 @@ private fun RankBadge(rank: Int) {
     ) {
         Text(
             text = rank.toString().padStart(2, '0'),
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            ),
             color = if (highlighted) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -732,10 +755,18 @@ private fun MiniDivider() {
 }
 
 @Composable
-private fun heatColor(count: Int, max: Int): Color {
-    if (count <= 0) return MaterialTheme.colorScheme.surfaceContainerHigh
+private fun heatColor(count: Int, max: Int): Color =
+    heatColorValue(
+        count = count,
+        max = max,
+        primary = MaterialTheme.colorScheme.primary,
+        empty = MaterialTheme.colorScheme.surfaceContainerHigh
+    )
+
+private fun heatColorValue(count: Int, max: Int, primary: Color, empty: Color): Color {
+    if (count <= 0) return empty
     val fraction = count.toFloat() / max.coerceAtLeast(1)
-    return MaterialTheme.colorScheme.primary.copy(
+    return primary.copy(
         alpha = when {
             fraction < 0.25f -> 0.24f
             fraction < 0.5f -> 0.42f

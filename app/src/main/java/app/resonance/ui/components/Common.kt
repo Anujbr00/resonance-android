@@ -42,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -112,7 +111,7 @@ fun SectionHeader(
     action: (@Composable () -> Unit)? = null
 ) {
     Row(
-        modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+        modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -137,7 +136,7 @@ fun SectionHeader(
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
     Text(
-        text = text.uppercase(Locale.getDefault()),
+        text = text,
         style = MaterialTheme.typography.labelSmall,
         color = color,
         modifier = modifier
@@ -178,15 +177,15 @@ fun StatusPill(
 ) {
     Row(
         modifier
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(6.dp))
             .background(container)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(13.dp))
+        if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
         Text(
-            text = text.uppercase(Locale.getDefault()),
+            text = text,
             style = MaterialTheme.typography.labelSmall,
             color = tint
         )
@@ -233,20 +232,13 @@ fun ArtworkFallback(icon: ImageVector = Icons.Rounded.MusicNote) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    )
-                )
-            ),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             icon,
             null,
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
             modifier = Modifier.fillMaxSize(0.36f)
         )
     }
@@ -306,10 +298,10 @@ fun StatCell(
     modifier: Modifier = Modifier,
     valueColor: Color = MaterialTheme.colorScheme.onBackground
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = value,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
             color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -434,7 +426,7 @@ fun TrackRow(
             ArtworkImage(
                 model = artwork,
                 contentDescription = "Artwork for $track by $artist",
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier.size(48.dp),
                 cornerRadius = 8.dp
             )
             Spacer(Modifier.width(12.dp))
@@ -458,7 +450,7 @@ fun TrackRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = trailing,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -613,10 +605,10 @@ fun DestinationTitle(
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
-        modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
+        modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.headlineLarge)
             Text(
                 subtitle,
@@ -634,7 +626,7 @@ fun BrandHeader(
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
-        modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+        modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Wordmark(Modifier.weight(1f))

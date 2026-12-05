@@ -1,16 +1,41 @@
 package app.resonance.ui
 
+import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,10 +73,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,25 +86,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import app.resonance.data.AppUpdateStatus
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
 import app.resonance.ui.components.InlineMessage
+import app.resonance.ui.components.LiquidGlassBackdropLayer
+import app.resonance.ui.components.LiquidGlassState
 import app.resonance.ui.components.NowPlayingStrip
 import app.resonance.ui.components.Wordmark
+import app.resonance.ui.components.liquidGlassSource
+import app.resonance.ui.components.rememberLiquidGlassState
 import app.resonance.ui.screens.HistoryScreen
 import app.resonance.ui.screens.HomeScreen
 import app.resonance.ui.screens.CommunityScreen
 import app.resonance.ui.screens.ProfileScreen
 import app.resonance.ui.screens.StatsScreen
+import app.resonance.ui.theme.DockStyle
+import app.resonance.ui.theme.LocalResonanceDarkTheme
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -90,6 +133,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.absoluteValue
 
 private data class Destination(
     val id: Int,
@@ -135,50 +180,293 @@ private fun RowScope.AppNavigationItems(selected: Int, onSelect: (Int) -> Unit) 
     }
 }
 
+private val DockEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+/**
+ * Makes horizontal swipes that start on the bottom bar move the pager too, so
+ * dragging across the dock feels the same as dragging across the page content.
+ * Taps are left untouched so the destination buttons still work.
+ */
+@Composable
+private fun Modifier.swipeToChangePage(pagerState: PagerState): Modifier {
+    val scope = rememberCoroutineScope()
+    return pointerInput(pagerState) {
+        val distanceThreshold = 12.dp.toPx()
+        // Roughly 220 dp/s: a short, deliberate flick counts even if it barely
+        // travels, while a slow drag still needs the distance threshold.
+        val minFling = 220.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val velocity = VelocityTracker()
+            velocity.addPosition(down.uptimeMillis, down.position)
+            var totalX = 0f
+            var totalY = 0f
+            var dragging: Boolean? = null
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                velocity.addPosition(change.uptimeMillis, change.position)
+                val dx = change.positionChange().x
+                val dy = change.positionChange().y
+                if (dragging == null) {
+                    totalX += dx
+                    totalY += dy
+                    val slop = viewConfiguration.touchSlop
+                    if (abs(totalX) > slop || abs(totalY) > slop) {
+                        dragging = abs(totalX) > abs(totalY) * 1.2f
+                        if (dragging == false) break
+                    }
+                }
+                if (dragging == true) {
+                    change.consume()
+                }
+            }
+            if (dragging == true) {
+                val velocityX = velocity.calculateVelocity().x
+                val flung = abs(velocityX) >= minFling
+                if (flung || abs(totalX) >= distanceThreshold) {
+                    val forward = if (flung) velocityX < 0f else totalX < 0f
+                    val page = pagerState.currentPage
+                    val lastPage = (pagerState.pageCount - 1).coerceAtLeast(0)
+                    val target = (if (forward) page + 1 else page - 1)
+                        .coerceIn(0, lastPage)
+                    if (target != page) {
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                page = target,
+                                animationSpec = tween(durationMillis = 220, easing = DockEaseOut)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingDockBar(
+    pagerState: PagerState,
+    dockStyle: DockStyle,
+    onSelectPage: (Int) -> Unit
+) {
+    val dark = LocalResonanceDarkTheme.current
+    val density = LocalDensity.current
+    val count = Destinations.size
+    val currentPage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
+    val pillShape = RoundedCornerShape(20.dp)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+    ) {
+        val slotWidth = maxWidth / count
+        val slotWidthPx = with(density) { slotWidth.toPx() }
+        val pillBrush = when (dockStyle) {
+            DockStyle.LiquidGlass -> Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (dark) 0.19f else 0.72f),
+                    Color.White.copy(alpha = if (dark) 0.08f else 0.36f)
+                )
+            )
+            DockStyle.Frosted, DockStyle.Solid -> Brush.verticalGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.11f)
+                )
+            )
+        }
+        val pillBorder = if (dockStyle == DockStyle.LiquidGlass) {
+            BorderStroke(
+                width = 0.8.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (dark) 0.40f else 0.94f),
+                        Color.White.copy(alpha = if (dark) 0.08f else 0.24f)
+                    )
+                )
+            )
+        } else null
+
+        // Read pagerState offset inside graphicsLayer so swiping never triggers recomposition.
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, (count - 1).toFloat())
+                    translationX = slotWidthPx * progress
+                }
+                .width(slotWidth)
+                .fillMaxHeight()
+                .clip(pillShape)
+                .background(pillBrush)
+                .then(if (pillBorder != null) Modifier.border(pillBorder, pillShape) else Modifier)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Destinations.forEachIndexed { pageIndex, destination ->
+                val active = currentPage == pageIndex
+                val contentColor by animateColorAsState(
+                    targetValue = if (active) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(durationMillis = 150, easing = DockEaseOut),
+                    label = "dock-content-${destination.id}"
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(pillShape)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onSelectPage(pageIndex) }
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (active) destination.selectedIcon else destination.unselectedIcon,
+                        contentDescription = destination.label,
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = destination.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 @OptIn(ExperimentalHazeApi::class)
 private fun FloatingMaterialPanel(
     modifier: Modifier,
     shape: RoundedCornerShape,
+    cornerRadiusDp: Int,
     hazeState: HazeState,
-    blurEnabled: Boolean,
+    liquidGlassState: LiquidGlassState,
+    dockStyle: DockStyle,
     blurRadiusDp: Int,
     content: @Composable () -> Unit
 ) {
+    val dark = LocalResonanceDarkTheme.current
+    val pageBackground = MaterialTheme.colorScheme.background
     val surface = MaterialTheme.colorScheme.surfaceContainerLow
-    val hazeStyle = remember(surface, blurRadiusDp) {
-        HazeStyle(
-            backgroundColor = surface,
-            tint = HazeTint(surface.copy(alpha = 0.12f)),
-            blurRadius = blurRadiusDp.dp,
-            noiseFactor = 0f,
-            fallbackTint = HazeTint(surface.copy(alpha = 0.94f))
+    val useNativeLiquidGlass = dockStyle == DockStyle.LiquidGlass &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val useHaze = dockStyle == DockStyle.Frosted ||
+        (dockStyle == DockStyle.LiquidGlass && !useNativeLiquidGlass)
+
+    val liquidTint = if (dark) {
+        Color(0xFF14161C).copy(alpha = 0.24f)
+    } else {
+        Color(0xFFFFFFFF).copy(alpha = 0.34f)
+    }
+
+    val hazeStyle = remember(pageBackground, surface, blurRadiusDp, dockStyle, dark) {
+        when (dockStyle) {
+            DockStyle.LiquidGlass -> HazeStyle(
+                backgroundColor = pageBackground,
+                tint = HazeTint(liquidTint),
+                blurRadius = (blurRadiusDp * 0.45f).coerceIn(6f, 18f).dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(surface.copy(alpha = 0.88f))
+            )
+            DockStyle.Frosted -> HazeStyle(
+                backgroundColor = pageBackground,
+                tint = HazeTint(surface.copy(alpha = 0.72f)),
+                blurRadius = blurRadiusDp.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(surface.copy(alpha = 0.92f))
+            )
+            DockStyle.Solid -> HazeStyle(
+                backgroundColor = surface,
+                tint = HazeTint(surface),
+                blurRadius = 0.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(surface)
+            )
+        }
+    }
+
+    val border = when (dockStyle) {
+        DockStyle.LiquidGlass -> BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = if (dark) 0.48f else 0.95f),
+                    Color.White.copy(alpha = if (dark) 0.10f else 0.28f),
+                    Color.White.copy(alpha = if (dark) 0.24f else 0.60f)
+                )
+            )
+        )
+        DockStyle.Frosted, DockStyle.Solid -> BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
         )
     }
+
+    val glassSheen = if (dockStyle == DockStyle.LiquidGlass) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (dark) 0.14f else 0.42f),
+            0.30f to Color.White.copy(alpha = if (dark) 0.02f else 0.08f),
+            0.70f to Color.Transparent,
+            1f to Color.White.copy(alpha = if (dark) 0.06f else 0.18f)
+        )
+    } else null
 
     Surface(
         modifier = modifier
             .clip(shape)
             .then(
-                if (blurEnabled) {
+                if (useHaze) {
                     Modifier.hazeEffect(state = hazeState, style = hazeStyle) {
-                        inputScale = HazeInputScale.Auto
+                        inputScale = HazeInputScale.Fixed(0.5f)
                     }
                 } else {
                     Modifier
                 }
             ),
         shape = shape,
-        color = if (blurEnabled) surface.copy(alpha = 0.96f) else surface,
+        color = if (useNativeLiquidGlass || useHaze) Color.Transparent else surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = if (blurEnabled) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
-        } else {
-            null
-        },
-        shadowElevation = if (blurEnabled) 10.dp else 4.dp,
-        content = content
-    )
+        border = border,
+        shadowElevation = if (dockStyle == DockStyle.Solid) 4.dp else 0.dp
+    ) {
+        Box(modifier = Modifier.height(IntrinsicSize.Min)) {
+            if (useNativeLiquidGlass) {
+                LiquidGlassBackdropLayer(
+                    state = liquidGlassState,
+                    cornerRadius = cornerRadiusDp.dp,
+                    blurRadiusDp = blurRadiusDp,
+                    darkTheme = dark,
+                    tintColor = liquidTint,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+            ) {
+                content()
+            }
+        }
+    }
 }
 
 @Composable
@@ -200,6 +488,29 @@ fun ResonanceApp(
     onOpenWebsite: () -> Unit
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    val initialPage = remember {
+        Destinations.indexOfFirst { it.id == selected }.coerceAtLeast(0)
+    }
+    val pagerState = rememberPagerState(
+        initialPage = initialPage,
+        pageCount = { Destinations.size }
+    )
+    val scope = rememberCoroutineScope()
+    val navigateToDestination: (Int) -> Unit = { destinationId ->
+        val pageIndex = Destinations.indexOfFirst { it.id == destinationId }
+        if (pageIndex >= 0) {
+            selected = destinationId
+            scope.launch {
+                pagerState.animateScrollToPage(
+                    page = pageIndex,
+                    animationSpec = tween(durationMillis = 240, easing = DockEaseOut)
+                )
+            }
+        }
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        selected = Destinations[pagerState.currentPage].id
+    }
     var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
     var username by remember { mutableStateOf(store.username()) }
     var displayName by remember { mutableStateOf(store.displayName()) }
@@ -212,19 +523,27 @@ fun ResonanceApp(
     var floatingNavigationBarEnabled by remember {
         mutableStateOf(store.floatingNavigationBarEnabled())
     }
-    var floatingNavigationBarBlurEnabled by remember {
-        mutableStateOf(store.floatingNavigationBarBlurEnabled())
+    var dockStyleKey by remember {
+        mutableStateOf(store.dockStyleKey())
     }
     var floatingNavigationBarBlurRadiusDp by remember {
         mutableIntStateOf(store.floatingNavigationBarBlurRadiusDp())
     }
 
+    val dockStyle = remember(dockStyleKey) { DockStyle.fromKey(dockStyleKey) }
+    val useNativeLiquidGlass = floatingNavigationBarEnabled &&
+        dockStyle == DockStyle.LiquidGlass &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val useHazeBlur = floatingNavigationBarEnabled &&
+        (dockStyle == DockStyle.Frosted || (dockStyle == DockStyle.LiquidGlass && !useNativeLiquidGlass))
     val nowPlaying = rememberNowPlaying()
     var nowPlayingArtwork by remember { mutableStateOf<String?>(null) }
     val detectionEnabled = detectionAccessGranted()
     val hazeState = rememberHazeState()
+    val liquidGlassState = rememberLiquidGlassState()
+    val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val floatingBarBottomPadding = if (floatingNavigationBarEnabled) {
-        96.dp + if (nowPlaying != null) 64.dp else 0.dp
+        navBarBottomInset + 84.dp + if (nowPlaying != null) 60.dp else 0.dp
     } else {
         0.dp
     }
@@ -286,12 +605,12 @@ fun ResonanceApp(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
                 if (!floatingNavigationBarEnabled) {
-                    Column {
+                    Column(Modifier.swipeToChangePage(pagerState)) {
                         if (nowPlaying != null) {
                             NowPlayingStrip(
                                 nowPlaying = nowPlaying,
                                 artwork = nowPlayingArtwork,
-                                onClick = { selected = 0 }
+                                onClick = { navigateToDestination(0) }
                             )
                         }
                         HorizontalDivider(
@@ -301,134 +620,165 @@ fun ResonanceApp(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             tonalElevation = 0.dp
                         ) {
-                            AppNavigationItems(selected) { selected = it }
+                            AppNavigationItems(selected) { navigateToDestination(it) }
                         }
                     }
                 }
             }
         ) { innerPadding ->
+            val layoutDirection = LocalLayoutDirection.current
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
                     .then(
-                        if (floatingNavigationBarEnabled && floatingNavigationBarBlurEnabled) {
-                            Modifier.hazeSource(hazeState)
-                        } else {
-                            Modifier
+                        when {
+                            useNativeLiquidGlass -> Modifier.liquidGlassSource(liquidGlassState)
+                            useHazeBlur -> Modifier.hazeSource(hazeState)
+                            else -> Modifier
                         }
+                    )
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(
+                        start = innerPadding.calculateStartPadding(layoutDirection),
+                        top = innerPadding.calculateTopPadding(),
+                        end = innerPadding.calculateEndPadding(layoutDirection),
+                        bottom = if (floatingNavigationBarEnabled) 0.dp else innerPadding.calculateBottomPadding()
                     ),
             ) {
-                when (selected) {
-                    0 -> HomeScreen(
-                        store = store,
-                        username = username,
-                        displayName = displayName,
-                        avatar = avatar,
-                        nowPlaying = nowPlaying,
-                        nowPlayingArtwork = nowPlayingArtwork,
-                        floatingBarBottomPadding = floatingBarBottomPadding,
-                        detectionEnabled = detectionEnabled,
-                        onEnableDetection = onEnableDetection,
-                        onRequestLogin = { showLogin = true },
-                        onOpenProfile = { selected = ProfileDestinationId },
-                        onOpenHistory = { selected = 2 },
-                        onOpenStats = { selected = 1 }
-                    )
-                    1 -> StatsScreen(
-                        store = store,
-                        username = username,
-                        serverHost = ResonanceServer.hostLabel(serverUrl),
-                        floatingBarBottomPadding = floatingBarBottomPadding,
-                        onRequestLogin = { showLogin = true }
-                    )
-                    2 -> HistoryScreen(
-                        store = store,
-                        username = username,
-                        floatingBarBottomPadding = floatingBarBottomPadding,
-                        onRequestLogin = { showLogin = true }
-                    )
-                    ProfileDestinationId -> ProfileScreen(
-                        store = store,
-                        username = username,
-                        displayName = displayName,
-                        avatar = avatar,
-                        profile = profile,
-                        profileLoading = profileLoading,
-                        pendingCount = pendingCount,
-                        detectionEnabled = detectionEnabled,
-                        accentKey = accentKey,
-                        onAccentChange = onAccentChange,
-                        themeModeKey = themeModeKey,
-                        onThemeModeChange = onThemeModeChange,
-                        floatingNavigationBarEnabled = floatingNavigationBarEnabled,
-                        onFloatingNavigationBarChange = {
-                            floatingNavigationBarEnabled = it
-                            store.setFloatingNavigationBarEnabled(it)
-                        },
-                        floatingNavigationBarBlurEnabled = floatingNavigationBarBlurEnabled,
-                        onFloatingNavigationBarBlurChange = {
-                            floatingNavigationBarBlurEnabled = it
-                            store.setFloatingNavigationBarBlurEnabled(it)
-                        },
-                        floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
-                        onFloatingNavigationBarBlurRadiusChange = {
-                            floatingNavigationBarBlurRadiusDp = it
-                        },
-                        onFloatingNavigationBarBlurRadiusChangeFinished = {
-                            store.setFloatingNavigationBarBlurRadiusDp(it)
-                        },
-                        floatingBarBottomPadding = floatingBarBottomPadding,
-                        serverUrl = serverUrl,
-                        onServerChange = { url ->
-                            onServerChange(url)
-                            username = null
-                            displayName = null
-                            avatar = null
-                            profile = null
-                            profileLoading = false
-                            selected = 0
-                        },
-                        onEnableDetection = onEnableDetection,
-                        onOpenWebsite = onOpenWebsite,
-                        onRequestLogin = { showLogin = true },
-                        updateStatus = updateStatus,
-                        onCheckForUpdates = onCheckForUpdates,
-                        onOpenRelease = onOpenRelease,
-                        onRefreshProfile = { profileRefreshKey++ },
-                        onLogout = {
-                            onLogout()
-                            username = null
-                            displayName = null
-                            avatar = null
-                            profile = null
-                            selected = 0
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 0
+                ) { pageIndex ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val pageOffset = ((pagerState.currentPage - pageIndex) +
+                                    pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+                                alpha = lerp(0.84f, 1f, 1f - pageOffset)
+                                val scale = lerp(0.988f, 1f, 1f - pageOffset)
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                    ) {
+                        when (Destinations[pageIndex].id) {
+                            0 -> HomeScreen(
+                                store = store,
+                                username = username,
+                                displayName = displayName,
+                                avatar = avatar,
+                                nowPlaying = nowPlaying,
+                                nowPlayingArtwork = nowPlayingArtwork,
+                                floatingBarBottomPadding = floatingBarBottomPadding,
+                                detectionEnabled = detectionEnabled,
+                                onEnableDetection = onEnableDetection,
+                                onRequestLogin = { showLogin = true },
+                                onOpenProfile = { navigateToDestination(ProfileDestinationId) },
+                                onOpenHistory = { navigateToDestination(2) },
+                                onOpenStats = { navigateToDestination(1) }
+                            )
+                            1 -> StatsScreen(
+                                store = store,
+                                username = username,
+                                serverHost = ResonanceServer.hostLabel(serverUrl),
+                                floatingBarBottomPadding = floatingBarBottomPadding,
+                                onRequestLogin = { showLogin = true }
+                            )
+                            2 -> HistoryScreen(
+                                store = store,
+                                username = username,
+                                floatingBarBottomPadding = floatingBarBottomPadding,
+                                onRequestLogin = { showLogin = true }
+                            )
+                            ProfileDestinationId -> ProfileScreen(
+                                store = store,
+                                username = username,
+                                displayName = displayName,
+                                avatar = avatar,
+                                profile = profile,
+                                profileLoading = profileLoading,
+                                pendingCount = pendingCount,
+                                detectionEnabled = detectionEnabled,
+                                accentKey = accentKey,
+                                onAccentChange = onAccentChange,
+                                themeModeKey = themeModeKey,
+                                onThemeModeChange = onThemeModeChange,
+                                floatingNavigationBarEnabled = floatingNavigationBarEnabled,
+                                onFloatingNavigationBarChange = {
+                                    floatingNavigationBarEnabled = it
+                                    store.setFloatingNavigationBarEnabled(it)
+                                },
+                                dockStyleKey = dockStyleKey,
+                                onDockStyleChange = {
+                                    dockStyleKey = it
+                                    store.setDockStyleKey(it)
+                                },
+                                floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
+                                onFloatingNavigationBarBlurRadiusChange = {
+                                    floatingNavigationBarBlurRadiusDp = it
+                                },
+                                onFloatingNavigationBarBlurRadiusChangeFinished = {
+                                    store.setFloatingNavigationBarBlurRadiusDp(it)
+                                },
+                                floatingBarBottomPadding = floatingBarBottomPadding,
+                                serverUrl = serverUrl,
+                                onServerChange = { url ->
+                                    onServerChange(url)
+                                    username = null
+                                    displayName = null
+                                    avatar = null
+                                    profile = null
+                                    profileLoading = false
+                                    navigateToDestination(0)
+                                },
+                                onEnableDetection = onEnableDetection,
+                                onOpenWebsite = onOpenWebsite,
+                                onRequestLogin = { showLogin = true },
+                                updateStatus = updateStatus,
+                                onCheckForUpdates = onCheckForUpdates,
+                                onOpenRelease = onOpenRelease,
+                                onRefreshProfile = { profileRefreshKey++ },
+                                onLogout = {
+                                    onLogout()
+                                    username = null
+                                    displayName = null
+                                    avatar = null
+                                    profile = null
+                                    navigateToDestination(0)
+                                }
+                            )
+                            else -> CommunityScreen(
+                                store = store,
+                                username = username,
+                                floatingBarBottomPadding = floatingBarBottomPadding,
+                                onRequestLogin = { showLogin = true },
+                                isActivePage = pagerState.currentPage == pageIndex
+                            )
                         }
-                    )
-                    else -> CommunityScreen(
-                        store = store,
-                        username = username,
-                        floatingBarBottomPadding = floatingBarBottomPadding,
-                        onRequestLogin = { showLogin = true }
-                    )
+                    }
                 }
             }
         }
 
         if (floatingNavigationBarEnabled) {
+            val dark = LocalResonanceDarkTheme.current
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .swipeToChangePage(pagerState),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 FloatingMaterialPanel(
                     modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    cornerRadiusDp = 26,
                     hazeState = hazeState,
-                    blurEnabled = floatingNavigationBarBlurEnabled,
+                    liquidGlassState = liquidGlassState,
+                    dockStyle = dockStyle,
                     blurRadiusDp = floatingNavigationBarBlurRadiusDp
                 ) {
                     Column {
@@ -436,20 +786,25 @@ fun ResonanceApp(
                             NowPlayingStrip(
                                 nowPlaying = nowPlaying,
                                 artwork = nowPlayingArtwork,
-                                onClick = { selected = 0 },
+                                onClick = { navigateToDestination(0) },
                                 floating = true
                             )
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+                                color = if (dockStyle == DockStyle.LiquidGlass) {
+                                    Color.White.copy(alpha = if (dark) 0.12f else 0.36f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+                                }
                             )
                         }
-                        NavigationBar(
-                            containerColor = Color.Transparent,
-                            tonalElevation = 0.dp
-                        ) {
-                            AppNavigationItems(selected) { selected = it }
-                        }
+                        FloatingDockBar(
+                            pagerState = pagerState,
+                            dockStyle = dockStyle,
+                            onSelectPage = { pageIndex ->
+                                navigateToDestination(Destinations[pageIndex].id)
+                            }
+                        )
                     }
                 }
             }
@@ -465,7 +820,9 @@ fun ResonanceApp(
                 displayName = session.displayName
                 avatar = session.avatar
                 showLogin = false
-                if (selected != CommunityDestinationId) selected = ProfileDestinationId
+                if (selected != CommunityDestinationId) {
+                    navigateToDestination(ProfileDestinationId)
+                }
             },
             onOpenWebsite = onOpenWebsite
         )
