@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import app.resonance.data.ResonanceApi
 import app.resonance.data.ResonanceServer
 import app.resonance.data.SecureStore
+import app.resonance.widget.ResonanceWidgetProvider
 import app.resonance.ui.NowPlaying
 import app.resonance.ui.components.ArtworkImage
 import app.resonance.ui.components.Avatar
@@ -107,6 +109,7 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     onOpenStats: () -> Unit
 ) {
+    val context = LocalContext.current
     var recent by remember { mutableStateOf<JSONArray?>(null) }
     var today by remember { mutableStateOf<JSONObject?>(null) }
     var recommendations by remember { mutableStateOf<List<JSONObject>?>(null) }
@@ -200,6 +203,7 @@ fun HomeScreen(
         wrappedResult.onSuccess {
             today = it
             store.saveWrapped(username, "day", it)
+            ResonanceWidgetProvider.requestUpdate(context)
         }.onFailure {
             if (firstFailure == null) firstFailure = it.message ?: "Unable to load today's stats"
         }
