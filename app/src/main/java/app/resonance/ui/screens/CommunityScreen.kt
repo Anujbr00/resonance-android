@@ -74,7 +74,8 @@ import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
 import app.resonance.data.songdetails.toSongSeed
 import app.resonance.ui.ArtworkTarget
-import app.resonance.ui.artworkKey
+import app.resonance.ui.artworkUrlFor
+import app.resonance.ui.directArtworkUrl
 import app.resonance.ui.toArtworkTarget
 import app.resonance.ui.components.Avatar
 import app.resonance.ui.components.ArtworkImage
@@ -633,7 +634,7 @@ fun CommunityScreen(
                 store = store,
                 account = username,
                 targets = profileTrackArtworkTargets,
-                maxFetches = 9
+                maxFetches = 24
             )
             if (recentResolved.isNotEmpty()) {
                 feedArtworkUrls = feedArtworkUrls + recentResolved
@@ -765,10 +766,10 @@ fun CommunityScreen(
             scrobblesView = scrobblesView,
             onScrobblesViewChange = { scrobblesView = it },
             nowPlaying = profileNowPlaying,
-            nowPlayingArtwork = profileNowPlaying
-                ?.toArtworkTarget()
-                ?.key
-                ?.let(feedArtworkUrls::get),
+            nowPlayingArtwork = profileNowPlaying?.directArtworkUrl()
+                ?: profileNowPlaying?.toArtworkTarget()?.let {
+                    feedArtworkUrls.artworkUrlFor(it.artist, it.track)
+                },
             nowPlayingError = profileNowPlayingError,
             recentScrobbles = profileRecentScrobbles,
             recentScrobblesLoading = profileRecentScrobblesLoading,
@@ -1059,7 +1060,7 @@ fun CommunityScreen(
                         val track = event.firstText("track", "title")
                         val directArtwork = event.firstText("artwork", "artwork_url", "cover", "cover_url", "image")
                             .takeIf(String::isCommunityArtwork)
-                        val cardArtwork = directArtwork ?: feedArtworkUrls[artworkKey(artist, track)]
+                        val cardArtwork = directArtwork ?: feedArtworkUrls.artworkUrlFor(artist, track)
                         FeedCard(
                             item = item,
                             artworkUrls = feedArtworkUrls,
@@ -1247,7 +1248,7 @@ private fun FeedCard(
     val isLove = kind.contains("love", ignoreCase = true) || item.optJSONObject("love") != null
     val directArtwork = event.firstText("artwork", "artwork_url", "cover", "cover_url", "image")
         .takeIf(String::isCommunityArtwork)
-    val artwork = directArtwork ?: artworkUrls[artworkKey(artist, track)]
+    val artwork = directArtwork ?: artworkUrls.artworkUrlFor(artist, track)
     val avatar = feedAvatar(item) ?: avatarUrls[communityAvatarKey(username)]
 
     Column(Modifier.fillMaxWidth()) {
@@ -1493,7 +1494,9 @@ internal fun publicArtworkTargets(
     )
     collections.forEach { (kind, key) ->
         val rows = recap.optJSONArray(key) ?: return@forEach
-        for (index in 0 until minOf(5, rows.length())) {
+        // The profile's ranked tabs render the whole recap list, so resolve a
+        // useful cover for every row instead of only the first five.
+        for (index in 0 until minOf(20, rows.length())) {
             val raw = rows.opt(index)
             val item = raw as? JSONObject
             val name = when (kind) {

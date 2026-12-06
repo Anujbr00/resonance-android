@@ -14,6 +14,8 @@ import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
 import app.resonance.ui.ArtworkTarget
 import app.resonance.ui.NowPlaying
+import app.resonance.ui.artworkUrlFor
+import app.resonance.ui.directArtworkUrl
 import app.resonance.ui.resolveArtwork
 import app.resonance.ui.toArtworkTarget
 import kotlinx.coroutines.CancellationException
@@ -69,7 +71,6 @@ fun OwnProfilePage(
     var recentError by remember { mutableStateOf<String?>(null) }
 
     var remoteNowPlaying by remember(username) { mutableStateOf<JSONObject?>(null) }
-    var remoteNowPlayingArtwork by remember(username) { mutableStateOf<String?>(null) }
 
     var friendTags by remember { mutableStateOf<FriendTagProfile?>(null) }
     var tagsLoading by remember { mutableStateOf(false) }
@@ -208,7 +209,7 @@ fun OwnProfilePage(
                 store = store,
                 account = username,
                 targets = recentArtworkTargets,
-                maxFetches = 10
+                maxFetches = 24
             )
             if (resolvedRecent.isNotEmpty()) {
                 recentArtworkUrls = recentArtworkUrls + resolvedRecent
@@ -232,8 +233,10 @@ fun OwnProfilePage(
         if (nowPlaying != null) {
             nowPlayingArtwork ?: nowPlaying.artwork
         } else {
-            val target = remoteNowPlaying?.toArtworkTarget()
-            target?.key?.let { recentArtworkUrls[it] } ?: remoteNowPlayingArtwork
+            remoteNowPlaying?.directArtworkUrl()
+                ?: remoteNowPlaying?.toArtworkTarget()?.let {
+                    recentArtworkUrls.artworkUrlFor(it.artist, it.track)
+                }
         }
     }
 

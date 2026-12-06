@@ -291,16 +291,28 @@ class ResonanceApi(
                 val wantedArtist = artist.normalizedForMatch()
                 val wantedTrack = track.normalizedForMatch()
                 var best: String? = null
+                var closest: String? = null
                 for (i in 0 until results.length()) {
                     val item = results.optJSONObject(i) ?: continue
                     val foundArtist = item.optString("artistName").normalizedForMatch()
                     val foundTrack = item.optString("trackName").normalizedForMatch()
-                    if (foundArtist != wantedArtist || foundTrack != wantedTrack) continue
                     val image = item.optString("artworkUrl100").takeIf { it.startsWith("http") } ?: continue
-                    best = image.replace(Regex("/\\d+x\\d+bb"), "/600x600bb")
-                    break
+                    val artworkUrl = image.replace(Regex("/\\d+x\\d+bb"), "/600x600bb")
+                    if (foundArtist == wantedArtist && foundTrack == wantedTrack) {
+                        best = artworkUrl
+                        break
+                    }
+                    // Covers often differ only by "Remastered", a featured
+                    // artist or punctuation. Keep one close match as a fallback
+                    // so a scrobble does not lose its cover over that suffix.
+                    if (closest == null &&
+                        artistMatches(foundArtist, wantedArtist) &&
+                        trackMatches(foundTrack, wantedTrack)
+                    ) {
+                        closest = artworkUrl
+                    }
                 }
-                best
+                best ?: closest
             }
         }.getOrNull()
     }
@@ -321,6 +333,16 @@ class ResonanceApi(
 
     private fun String.normalizedForMatch(): String =
         lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+
+    private fun artistMatches(found: String, wanted: String): Boolean =
+        found == wanted ||
+            (found.length >= 4 && wanted.length >= 4 &&
+                (found.contains(wanted) || wanted.contains(found)))
+
+    private fun trackMatches(found: String, wanted: String): Boolean =
+        found == wanted ||
+            (found.length >= 4 && wanted.length >= 4 &&
+                (found.contains(wanted) || wanted.contains(found)))
 
     private fun getJson(token: String, path: String): JSONObject {
         val request = Request.Builder()

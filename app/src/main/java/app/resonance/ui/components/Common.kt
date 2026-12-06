@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.resonance.R
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -234,14 +236,31 @@ fun ArtworkImage(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
-            imageModel != null -> AsyncImage(
-                model = imageModel,
-                contentDescription = contentDescription,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
+            imageModel != null -> {
+                // Keep a quiet placeholder underneath the network image. Coil
+                // fades the cover in when it lands, and if the request fails we
+                // still show a deliberate surface instead of an empty hole.
+                ArtworkFallback(fallbackIcon)
+                AsyncImage(
+                    model = localArtworkRequest(imageModel),
+                    contentDescription = contentDescription,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
             else -> ArtworkFallback(fallbackIcon)
         }
+    }
+}
+
+@Composable
+private fun localArtworkRequest(model: Any): ImageRequest {
+    val context = LocalContext.current
+    return remember(model) {
+        ImageRequest.Builder(context)
+            .data(model)
+            .crossfade(180)
+            .build()
     }
 }
 

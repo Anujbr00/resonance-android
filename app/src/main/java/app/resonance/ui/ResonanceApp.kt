@@ -648,7 +648,9 @@ fun ResonanceApp(
                     .background(MaterialTheme.colorScheme.background)
                     .padding(
                         start = innerPadding.calculateStartPadding(layoutDirection),
-                        top = innerPadding.calculateTopPadding(),
+                        // The status bar is immersive, so keep a deliberate
+                        // breathing strip clear of the camera and top edge.
+                        top = innerPadding.calculateTopPadding() + 16.dp,
                         end = innerPadding.calculateEndPadding(layoutDirection),
                         bottom = if (floatingNavigationBarEnabled) 0.dp else innerPadding.calculateBottomPadding()
                     ),

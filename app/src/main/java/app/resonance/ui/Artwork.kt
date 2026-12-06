@@ -22,6 +22,46 @@ data class ArtworkTarget(
 
 fun artworkKey(artist: String, track: String): String = "$artist|||$track"
 
+/**
+ * Looks up a cached cover without caring about the casing or incidental
+ * whitespace different API payloads use for the same artist and track.
+ */
+fun Map<String, String>.artworkUrlFor(artist: String, track: String): String? {
+    if (artist.isBlank() || track.isBlank()) return null
+    val key = artworkKey(artist.trim(), track.trim())
+    this[key]?.let { return it }
+    return entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
+}
+
+/**
+ * Reads an artwork URL the API already attached to a payload, so a cover can
+ * render immediately while the shared artwork cache is still being filled.
+ */
+fun JSONObject.directArtworkUrl(): String? {
+    val keys = arrayOf(
+        "artwork",
+        "artwork_url",
+        "cover",
+        "cover_url",
+        "image",
+        "image_url",
+        "artist_image",
+        "thumbnail"
+    )
+    keys.forEach { key ->
+        val value = optString(key).trim()
+        if (value.startsWith("http", ignoreCase = true) ||
+            value.startsWith("data:image/", ignoreCase = true)
+        ) {
+            return value
+        }
+    }
+    listOf("now_playing", "data", "track", "album").forEach { key ->
+        optJSONObject(key)?.directArtworkUrl()?.let { return it }
+    }
+    return null
+}
+
 fun JSONObject.toArtworkTarget(): ArtworkTarget? {
     val artist = optString("artist").takeIf { it.isNotBlank() } ?: return null
     val track = optString("track").takeIf { it.isNotBlank() } ?: return null

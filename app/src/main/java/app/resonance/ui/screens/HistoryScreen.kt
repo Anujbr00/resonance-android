@@ -58,7 +58,7 @@ import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
 import app.resonance.data.songdetails.toSongSeed
 import app.resonance.ui.ArtworkTarget
-import app.resonance.ui.artworkKey
+import app.resonance.ui.artworkUrlFor
 import app.resonance.ui.components.DestinationTitle
 import app.resonance.ui.components.EmptyState
 import app.resonance.ui.components.InlineMessage
@@ -316,7 +316,7 @@ fun HistoryScreen(
                                 val artist = listen.optString("artist", "Unknown artist")
                                 val track = listen.optString("track", "Unknown track")
                                 val album = listen.optString("album").takeIf { it.isNotBlank() && it != "null" }
-                                val artwork = artworkUrls[artworkKey(artist, track)]
+                                val artwork = artworkUrls.artworkUrlFor(artist, track)
                                 item(key = "listen-$groupIndex-$index-${listen.optString("listened_at")}") {
                                     val rowKey = listenKey(listen)
                                     SwipeToDeleteScrobbleRow(

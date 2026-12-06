@@ -1,12 +1,24 @@
 package app.resonance.ui.screens
 
-import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,14 +37,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -61,27 +77,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.resonance.data.ResonanceApi
+import app.resonance.ui.artworkUrlFor
 import app.resonance.ui.components.ArtworkImage
 import app.resonance.ui.components.Avatar
 import app.resonance.ui.components.EmptyState
+import app.resonance.ui.components.HalftoneVeil
 import app.resonance.ui.components.InlineMessage
 import app.resonance.ui.components.TrackRow
 import app.resonance.ui.components.formatCount
 import app.resonance.ui.components.formatListenTime
 import app.resonance.ui.components.memberSince
+import app.resonance.ui.components.pressFeedback
+import app.resonance.ui.theme.LocalResonanceDarkTheme
 import org.json.JSONObject
 import java.util.Locale
 
@@ -163,6 +188,23 @@ fun FriendProfileView(
         selfRecap?.let { computeRadarMetrics(it, period) }
     }
 
+    // The banner is the track this profile keeps coming back to: the top-ranked
+    // track for the selected period, with its artwork resolved like every other cover.
+    val obsessionTrack = remember(topItems) {
+        topItems.asSequence()
+            .filter { it.kind == "tracks" }
+            .maxByOrNull { it.plays }
+    }
+    val obsessionArtwork = remember(obsessionTrack, profileArtworkUrls) {
+        obsessionTrack?.let { it.artwork ?: profileArtworkUrls[it.cacheKey] }
+    }
+    val obsessionDescription = remember(obsessionTrack) {
+        obsessionTrack?.let {
+            val by = it.artist.takeIf(String::isNotBlank)?.let { artist -> " by $artist" }.orEmpty()
+            "Cover art for ${it.name}$by"
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         if (loading && profile == null) {
             LazyColumn(
@@ -232,7 +274,8 @@ fun FriendProfileView(
             item(key = "friend-header") {
                 FriendDiscordHeader(
                     profile = profile,
-                    bannerArtwork = nowPlayingArtwork ?: profile.avatar,
+                    bannerArtwork = obsessionArtwork,
+                    bannerDescription = obsessionDescription,
                     headerTitle = headerTitle,
                     showBack = showBack,
                     isSelf = isSelf,
@@ -241,6 +284,12 @@ fun FriendProfileView(
                     followingKnown = followingKnown,
                     actionLoading = actionLoading,
                     loading = loading,
+                    hasNowPlaying = hasNowPlaying,
+                    nowPlayingArtwork = nowPlayingArtwork,
+                    nowPlayingTrack = nowPlayingTrack.orEmpty(),
+                    nowPlayingArtist = nowPlayingArtist.orEmpty(),
+                    isProfileActive = isProfileActive,
+                    onNowPlayingClick = { showNowPlayingSheet = true },
                     onBack = onBack,
                     onRefresh = onRefresh,
                     onOpenSettings = onOpenSettings,
@@ -593,7 +642,7 @@ fun FriendProfileView(
                                             .ifBlank { item.optString("timestamp") }
                                         val directArtwork = firstArtworkUrl(item)
                                         val rowArtwork = directArtwork
-                                            ?: recentArtworkUrls["${artist.lowercase(Locale.ROOT)}|||${track.lowercase(Locale.ROOT)}"]
+                                            ?: recentArtworkUrls.artworkUrlFor(artist, track)
                                         Box(
                                             Modifier
                                                 .padding(horizontal = 16.dp)
@@ -778,20 +827,6 @@ fun FriendProfileView(
                 }
             }
         }
-
-        // Floating spinning vinyl disc pinned bottom-right, cleared cleanly above bottom nav
-        NowPlayingDisc(
-            visible = hasNowPlaying,
-            artwork = nowPlayingArtwork,
-            track = nowPlayingTrack.orEmpty(),
-            artist = nowPlayingArtist.orEmpty(),
-            onClick = { showNowPlayingSheet = true },
-            isActive = isProfileActive,
-            revealKey = viewedUsername,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = floatingBarBottomPadding + 16.dp)
-        )
     }
 
     if (showNowPlayingSheet && hasNowPlaying) {
@@ -876,10 +911,14 @@ private fun FriendHeaderTopBarOnly(
     }
 }
 
+private val ProfileBannerHeight = 176.dp
+private val ProfileAvatarSize = 88.dp
+
 @Composable
 private fun FriendDiscordHeader(
     profile: ResonanceApi.Profile,
     bannerArtwork: String?,
+    bannerDescription: String?,
     headerTitle: String,
     showBack: Boolean,
     isSelf: Boolean,
@@ -888,6 +927,12 @@ private fun FriendDiscordHeader(
     followingKnown: Boolean,
     actionLoading: Boolean,
     loading: Boolean,
+    hasNowPlaying: Boolean,
+    nowPlayingArtwork: String?,
+    nowPlayingTrack: String,
+    nowPlayingArtist: String,
+    isProfileActive: Boolean,
+    onNowPlayingClick: () -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: (() -> Unit)?,
@@ -905,37 +950,76 @@ private fun FriendDiscordHeader(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Seamless atmospheric top banner fading cleanly into the screen background
+            // Sharp artwork, never blurred: the halftone veil below turns the
+            // cover into dots that dissolve into the page colour.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(128.dp)
+                    .height(ProfileBannerHeight)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
                 if (!bannerArtwork.isNullOrBlank()) {
                     ArtworkImage(
                         model = bannerArtwork,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(0.55f)
-                            .then(
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    Modifier.blur(24.dp)
-                                } else {
-                                    Modifier
-                                }
-                            ),
+                        contentDescription = bannerDescription,
+                        modifier = Modifier.fillMaxSize(),
                         cornerRadius = 0.dp
                     )
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                )
+                            )
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(76.dp)
+                    )
                 }
+
+                // A quiet top scrim keeps the navigation controls legible while the
+                // cover stays sharp underneath.
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .height(116.dp)
                         .background(
                             Brush.verticalGradient(
-                                0.0f to tertiaryColor.copy(alpha = 0.24f),
-                                0.45f to primaryColor.copy(alpha = 0.14f),
-                                1.0f to bgColor
+                                listOf(
+                                    Color.Black.copy(alpha = 0.54f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+
+                // Halftone replaces the old blur: dots grow into the page colour so
+                // the artwork settles into the profile instead of ending in a band.
+                HalftoneVeil(
+                    color = bgColor,
+                    modifier = Modifier.fillMaxSize(),
+                    startFraction = 0.28f,
+                    maxAlpha = 0.92f
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, bgColor)
                             )
                         )
                 )
@@ -950,22 +1034,30 @@ private fun FriendDiscordHeader(
                 loading = loading
             )
 
-            // Gradient-ring 76 dp avatar overlapping header fade + 44 dp Follow/Following pill
+            // The gradient-ring avatar overlaps the banner by half; the follow
+            // control sits on the same baseline so the top reads as one unit.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 66.dp),
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = ProfileBannerHeight - ProfileAvatarSize / 2
+                    ),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(modifier = Modifier.size(84.dp)) {
+                Box(modifier = Modifier.size(ProfileAvatarSize)) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
-                                    listOf(tertiaryColor.copy(alpha = 0.8f), primaryColor.copy(alpha = 0.75f))
+                                    listOf(
+                                        tertiaryColor.copy(alpha = 0.8f),
+                                        primaryColor.copy(alpha = 0.75f)
+                                    )
                                 )
                             )
                             .padding(2.5.dp)
@@ -977,7 +1069,7 @@ private fun FriendDiscordHeader(
                         Avatar(
                             image = profile.avatar,
                             name = displayName,
-                            size = 76.dp
+                            size = ProfileAvatarSize - 9.dp
                         )
                     }
                     if (isLive) {
@@ -995,69 +1087,23 @@ private fun FriendDiscordHeader(
                 }
 
                 if (!isSelf && followingKnown) {
-                    if (following) {
-                        OutlinedButton(
-                            onClick = onFollowToggle,
-                            enabled = !actionLoading,
-                            shape = RoundedCornerShape(22.dp),
-                            modifier = Modifier.height(44.dp),
-                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onBackground
-                            )
-                        ) {
-                            if (actionLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(
-                                "Following",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = onFollowToggle,
-                            enabled = !actionLoading,
-                            shape = RoundedCornerShape(22.dp),
-                            modifier = Modifier.height(44.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            if (actionLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(
-                                "Follow",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            )
-                        }
-                    }
+                    FollowButton(
+                        following = following,
+                        loading = actionLoading,
+                        onClick = onFollowToggle
+                    )
                 }
             }
         }
 
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1094,13 +1140,126 @@ private fun FriendDiscordHeader(
                     }
                 }
             }
+        }
 
+        Text(
+            text = metaLine,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
+        )
+
+        AnimatedVisibility(
+            visible = hasNowPlaying,
+            enter = fadeIn(tween(180)) +
+                scaleIn(initialScale = 0.96f, animationSpec = tween(240)) +
+                expandVertically(animationSpec = tween(240), expandFrom = Alignment.Top),
+            exit = fadeOut(tween(140)) +
+                scaleOut(targetScale = 0.96f, animationSpec = tween(160)) +
+                shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Top)
+        ) {
+            InlineNowPlayingBlock(
+                artwork = nowPlayingArtwork,
+                track = nowPlayingTrack,
+                artist = nowPlayingArtist,
+                isActive = isProfileActive,
+                onClick = onNowPlayingClick,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FollowButton(
+    following: Boolean,
+    loading: Boolean,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val colors = MaterialTheme.colorScheme
+    val borderColor by animateColorAsState(
+        targetValue = if (hovered) colors.onBackground.copy(alpha = 0.58f) else colors.outline,
+        label = "follow-border"
+    )
+    val hoverContainer by animateColorAsState(
+        targetValue = if (hovered) colors.surfaceContainerHigh else Color.Transparent,
+        label = "follow-container"
+    )
+    val modifier = Modifier
+        .height(44.dp)
+        .pressFeedback(interaction, pressedScale = 0.95f, hoverScale = 1.02f)
+        .animateContentSize()
+
+    if (following) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = !loading,
+            interactionSource = interaction,
+            shape = CircleShape,
+            modifier = modifier,
+            border = BorderStroke(1.dp, borderColor),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = hoverContainer,
+                contentColor = colors.onBackground
+            )
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
-                text = metaLine,
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                "Following",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = !loading,
+            interactionSource = interaction,
+            shape = CircleShape,
+            modifier = modifier,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary
+            )
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.onPrimary
+                )
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                "Follow",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold
+                )
             )
         }
     }
@@ -1122,21 +1281,11 @@ private fun HeaderOverlayControls(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showBack) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(role = Role.Button, onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to Friends",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            HeaderIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                label = "Back to Friends",
+                onClick = onBack
+            )
             Spacer(Modifier.width(12.dp))
         }
         Text(
@@ -1149,13 +1298,10 @@ private fun HeaderOverlayControls(
             modifier = Modifier.weight(1f)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(enabled = !loading, role = Role.Button, onClick = onRefresh),
-                contentAlignment = Alignment.Center
+            HeaderIconButton(
+                label = if (loading) "Refreshing profile" else "Refresh profile",
+                onClick = onRefresh,
+                enabled = !loading
             ) {
                 if (loading) {
                     CircularProgressIndicator(
@@ -1166,30 +1312,93 @@ private fun HeaderOverlayControls(
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh profile",
+                        contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                 }
             }
             if (onOpenSettings != null) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .clickable(role = Role.Button, onClick = onOpenSettings),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                HeaderIconButton(
+                    icon = Icons.Rounded.Settings,
+                    label = "Settings",
+                    onClick = onOpenSettings
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun HeaderIconButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true
+) {
+    HeaderIconButton(label = label, onClick = onClick, enabled = enabled) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun HeaderIconButton(
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val background by animateColorAsState(
+        targetValue = if (hovered) Color.Black.copy(alpha = 0.62f) else Color.Black.copy(alpha = 0.44f),
+        label = "header-icon-background"
+    )
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .pressFeedback(interaction, pressedScale = 0.90f, hoverScale = 1.04f)
+            .clip(CircleShape)
+            .background(background)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
+/**
+ * Semantic colour ramp for taste compatibility: cool green for a strong match,
+ * amber for a partial one, and red for little shared ground.
+ */
+private fun compatibilityTint(rating: String, dark: Boolean): Color {
+    val normalized = rating.trim().lowercase(Locale.ROOT)
+    return when {
+        normalized.contains("super") ->
+            if (dark) Color(0xFF67E8F9) else Color(0xFF0E7490)
+        normalized.contains("very high") ->
+            if (dark) Color(0xFF34D399) else Color(0xFF047857)
+        normalized.contains("high") ->
+            if (dark) Color(0xFFA3E635) else Color(0xFF4D7C0F)
+        normalized.contains("moderate") || normalized.contains("medium") ->
+            if (dark) Color(0xFFFBBF24) else Color(0xFFB45309)
+        normalized.contains("low") ->
+            if (dark) Color(0xFFF87171) else Color(0xFFB91C1C)
+        else ->
+            if (dark) Color(0xFF34D399) else Color(0xFF047857)
     }
 }
 
@@ -1206,9 +1415,12 @@ private fun FriendTasteOverlapCard(
     modifier: Modifier = Modifier
 ) {
     val cardColor = MaterialTheme.colorScheme.surfaceContainer
+    val dark = LocalResonanceDarkTheme.current
+    val ratingColor = summary?.let { compatibilityTint(it.rating, dark) }
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
             .then(
                 if (onClick != null) {
                     Modifier.clickable(role = Role.Button, onClick = onClick)
@@ -1261,13 +1473,22 @@ private fun FriendTasteOverlapCard(
                     }
                 }
                 val subtitle = when {
-                    summary != null -> buildList {
-                        add(summary.rating)
-                        summary.sharedCount?.let { add("${formatCount(it.toLong())} shared") }
-                    }.joinToString(" · ")
-                    loading -> "Comparing libraries…"
-                    error != null -> "Overlap unavailable"
-                    else -> "No shared history yet"
+                    summary != null -> buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                color = ratingColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
+                            )
+                        ) {
+                            append(summary.rating)
+                        }
+                        summary.sharedCount?.let {
+                            append(" · ${formatCount(it.toLong())} shared")
+                        }
+                    }
+                    loading -> buildAnnotatedString { append("Comparing libraries…") }
+                    error != null -> buildAnnotatedString { append("Overlap unavailable") }
+                    else -> buildAnnotatedString { append("No shared history yet") }
                 }
                 Text(
                     text = subtitle,
@@ -1288,7 +1509,7 @@ private fun FriendTasteOverlapCard(
                             fontWeight = FontWeight.ExtraBold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = MaterialTheme.colorScheme.primary
+                        color = ratingColor ?: MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = "compat",
@@ -1317,10 +1538,19 @@ private fun FriendMainTabBar(
         ) {
             tabs.forEach { tab ->
                 val isSelected = tab == selected
+                val interaction = remember(tab) { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .heightIn(min = 44.dp)
-                        .clickable(role = Role.Tab) { onSelect(tab) }
+                        .pressFeedback(interaction, pressedScale = 0.97f, hoverScale = 1.015f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .selectable(
+                            selected = isSelected,
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Tab,
+                            onClick = { onSelect(tab) }
+                        )
                         .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
@@ -1373,10 +1603,19 @@ private fun <T> SubOptionChipRow(
     ) {
         items(options) { option ->
             val isSelected = option == selected
+            val interaction = remember(option) { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .clickable(role = Role.RadioButton) { onSelect(option) },
+                    .height(44.dp)
+                    .pressFeedback(interaction, pressedScale = 0.95f, hoverScale = 1.02f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .selectable(
+                        selected = isSelected,
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(option) }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
@@ -1433,16 +1672,24 @@ private fun CompactPeriodRow(
     ) {
         options.forEach { (key, label) ->
             val isSelected = key == selected
+            val interaction = remember(key) { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 44.dp)
+                    .pressFeedback(interaction, pressedScale = 0.96f, hoverScale = 1.01f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest
                         else Color.Transparent
                     )
-                    .clickable(role = Role.RadioButton) { onSelect(key) },
+                    .selectable(
+                        selected = isSelected,
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(key) }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1468,6 +1715,16 @@ private fun CompareWithMeCard(
 ) {
     val friendColor = MaterialTheme.colorScheme.primary
     val selfColor = MaterialTheme.colorScheme.tertiary
+    val switchInteraction = remember { MutableInteractionSource() }
+    val switchHovered by switchInteraction.collectIsHoveredAsState()
+    val switchBackground by animateColorAsState(
+        targetValue = if (switchHovered) {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
+        } else {
+            Color.Transparent
+        },
+        label = "compare-switch-background"
+    )
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -1484,7 +1741,14 @@ private fun CompareWithMeCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
-                    .clickable(role = Role.Switch) { onCheckedChange(!checked) },
+                    .pressFeedback(switchInteraction, pressedScale = 0.985f, hoverScale = 1.0f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(switchBackground)
+                    .clickable(
+                        interactionSource = switchInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Switch
+                    ) { onCheckedChange(!checked) },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1639,6 +1903,8 @@ private fun FriendTasteOverlapSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dark = LocalResonanceDarkTheme.current
+    val ratingColor = summary?.let { compatibilityTint(it.rating, dark) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1691,12 +1957,12 @@ private fun FriendTasteOverlapSheet(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = MaterialTheme.colorScheme.primary
+                            color = ratingColor ?: MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = summary.rating,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = ratingColor ?: MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1766,13 +2032,27 @@ private fun NowPlayingListRow(
     showDivider: Boolean,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val rowBackground by animateColorAsState(
+        targetValue = if (hovered) MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+        else Color.Transparent,
+        label = "now-playing-row-background"
+    )
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 60.dp)
+                .pressFeedback(interaction, pressedScale = 0.985f, hoverScale = 1.0f)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onClick)
+                .background(rowBackground)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick
+                )
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1830,14 +2110,37 @@ private fun FriendRankedRow(
             item.album?.takeIf { it.isNotBlank() }
         ).joinToString(" · ")
     }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val rowBackground by animateColorAsState(
+        targetValue = if (onClick != null && hovered) {
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+        } else {
+            Color.Transparent
+        },
+        label = "ranked-row-background"
+    )
 
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 60.dp)
+                .pressFeedback(interaction, pressedScale = 0.985f, hoverScale = 1.0f)
                 .clip(RoundedCornerShape(8.dp))
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .background(rowBackground)
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = onClick
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
