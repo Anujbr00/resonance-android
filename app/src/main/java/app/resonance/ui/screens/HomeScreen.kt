@@ -62,6 +62,7 @@ import app.resonance.data.SecureStore
 import app.resonance.data.songdetails.toSongSeed
 import app.resonance.widget.ResonanceWidgetProvider
 import app.resonance.ui.NowPlaying
+import app.resonance.ui.artworkUrlFor
 import app.resonance.ui.components.ArtworkImage
 import app.resonance.ui.components.Avatar
 import app.resonance.ui.components.BrandHeader
@@ -775,7 +776,7 @@ private fun RecentList(
             val artist = item.optString("artist", "Unknown artist")
             val track = item.optString("track", "Unknown track")
             val album = item.optString("album").takeIf { it.isNotBlank() && it != "null" }
-            val artwork = artworkUrls["$artist|||$track"]
+            val artwork = artworkUrls.artworkUrlFor(artist, track)
             val rowKey = listenKey(item)
             SwipeToDeleteScrobbleRow(
                 itemKey = rowKey,
@@ -826,7 +827,7 @@ private fun RecommendationRow(
             val item = items[index]
             val artist = item.optString("artist", "Unknown artist")
             val track = item.optString("track", "Unknown track")
-            val artwork = artworkUrls["$artist|||$track"]
+            val artwork = artworkUrls.artworkUrlFor(artist, track)
             RecommendationCard(
                 item = item,
                 artwork = artwork,

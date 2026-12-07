@@ -29,7 +29,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -103,6 +105,7 @@ import app.resonance.ui.components.ResonanceCard
 import app.resonance.ui.components.SectionHeader
 import app.resonance.ui.components.StatCell
 import app.resonance.ui.components.StatusPill
+import app.resonance.ui.components.StreamingServiceIcon
 import app.resonance.ui.components.detectInstalledStreamingServices
 import app.resonance.ui.components.formatCount
 import app.resonance.ui.components.memberSince
@@ -150,7 +153,8 @@ fun ProfileScreen(
     onCheckForUpdates: () -> Unit,
     onOpenRelease: (String) -> Unit,
     onRefreshProfile: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var shareNowPlaying by remember(username) { mutableStateOf(store.shareNowPlaying()) }
@@ -242,8 +246,22 @@ fun ProfileScreen(
         ) {
             item {
                 DestinationTitle(
-                    title = "Profile",
-                    subtitle = if (username == null) "Connect your listening archive" else "Your Resonance account"
+                    title = if (onBack != null) "Settings" else "Profile",
+                    subtitle = when {
+                        username == null -> "Connect your listening archive"
+                        onBack != null -> "Account, scrobbling, and appearance"
+                        else -> "Your Resonance account"
+                    },
+                    trailing = onBack?.let { backAction ->
+                        {
+                            IconButton(onClick = backAction) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back to profile"
+                                )
+                            }
+                        }
+                    }
                 )
             }
 
@@ -1454,6 +1472,7 @@ private fun PreferredStreamingServiceSheet(
                         title = service.displayName,
                         subtitle = if (service in installed) "Installed on this device" else "Opens in browser",
                         selected = selectedKey == service.key,
+                        service = service,
                         onClick = { onSelect(service.key) }
                     )
                 }
@@ -1470,6 +1489,7 @@ private fun StreamingChoiceRow(
     title: String,
     subtitle: String,
     selected: Boolean,
+    service: StreamingService? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -1480,6 +1500,28 @@ private fun StreamingChoiceRow(
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (service != null) {
+            StreamingServiceIcon(
+                service = service,
+                modifier = Modifier.size(32.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(

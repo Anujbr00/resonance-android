@@ -116,6 +116,7 @@ import app.resonance.ui.components.liquidGlassSource
 import app.resonance.ui.components.rememberLiquidGlassState
 import app.resonance.ui.screens.HistoryScreen
 import app.resonance.ui.screens.HomeScreen
+import app.resonance.ui.screens.OwnProfilePage
 import app.resonance.ui.screens.CommunityScreen
 import app.resonance.ui.screens.ProfileScreen
 import app.resonance.ui.screens.StatsScreen
@@ -151,7 +152,7 @@ private val Destinations = listOf(
     Destination(0, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
     Destination(1, "Stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart),
     Destination(2, "History", Icons.Rounded.History, Icons.Outlined.History),
-    Destination(CommunityDestinationId, "Community", Icons.Rounded.PeopleAlt, Icons.Outlined.PeopleAlt),
+    Destination(CommunityDestinationId, "Friends", Icons.Rounded.PeopleAlt, Icons.Outlined.PeopleAlt),
     Destination(ProfileDestinationId, "Profile", Icons.Rounded.Person, Icons.Outlined.Person)
 )
 
@@ -634,6 +635,7 @@ fun ResonanceApp(
             }
         ) { innerPadding ->
             val layoutDirection = LocalLayoutDirection.current
+            val topInset = innerPadding.calculateTopPadding()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -647,7 +649,6 @@ fun ResonanceApp(
                     .background(MaterialTheme.colorScheme.background)
                     .padding(
                         start = innerPadding.calculateStartPadding(layoutDirection),
-                        top = innerPadding.calculateTopPadding(),
                         end = innerPadding.calculateEndPadding(layoutDirection),
                         bottom = if (floatingNavigationBarEnabled) 0.dp else innerPadding.calculateBottomPadding()
                     ),
@@ -657,9 +658,19 @@ fun ResonanceApp(
                     modifier = Modifier.fillMaxSize(),
                     beyondViewportPageCount = 0
                 ) { pageIndex ->
+                    val pageId = Destinations[pageIndex].id
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            // Profile surfaces draw their own top inset so the banner
+                            // can sit behind the status bar while it stays visible.
+                            .then(
+                                if (pageId == ProfileDestinationId || pageId == CommunityDestinationId) {
+                                    Modifier
+                                } else {
+                                    Modifier.padding(top = topInset)
+                                }
+                            )
                             .graphicsLayer {
                                 val pageOffset = ((pagerState.currentPage - pageIndex) +
                                     pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
@@ -700,69 +711,87 @@ fun ResonanceApp(
                                 floatingBarBottomPadding = floatingBarBottomPadding,
                                 onRequestLogin = { showLogin = true }
                             )
-                            ProfileDestinationId -> ProfileScreen(
+                            ProfileDestinationId -> OwnProfilePage(
                                 store = store,
+                                topInset = topInset,
                                 username = username,
                                 displayName = displayName,
                                 avatar = avatar,
                                 profile = profile,
                                 profileLoading = profileLoading,
-                                pendingCount = pendingCount,
-                                detectionEnabled = detectionEnabled,
-                                listenerConnected = listenerConnected,
-                                batteryOptimizationExempt = batteryOptimizationExempt,
-                                onRequestBatteryOptimizationExemption = onRequestBatteryOptimizationExemption,
-                                onReconnectListener = onReconnectListener,
-                                accentKey = accentKey,
-                                onAccentChange = onAccentChange,
-                                themeModeKey = themeModeKey,
-                                onThemeModeChange = onThemeModeChange,
-                                floatingNavigationBarEnabled = floatingNavigationBarEnabled,
-                                onFloatingNavigationBarChange = {
-                                    floatingNavigationBarEnabled = it
-                                    store.setFloatingNavigationBarEnabled(it)
-                                },
-                                dockStyleKey = dockStyleKey,
-                                onDockStyleChange = {
-                                    dockStyleKey = it
-                                    store.setDockStyleKey(it)
-                                },
-                                floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
-                                onFloatingNavigationBarBlurRadiusChange = {
-                                    floatingNavigationBarBlurRadiusDp = it
-                                },
-                                onFloatingNavigationBarBlurRadiusChangeFinished = {
-                                    store.setFloatingNavigationBarBlurRadiusDp(it)
-                                },
+                                nowPlaying = nowPlaying,
+                                nowPlayingArtwork = nowPlayingArtwork,
                                 floatingBarBottomPadding = floatingBarBottomPadding,
-                                serverUrl = serverUrl,
-                                onServerChange = { url ->
-                                    onServerChange(url)
-                                    username = null
-                                    displayName = null
-                                    avatar = null
-                                    profile = null
-                                    profileLoading = false
-                                    navigateToDestination(0)
-                                },
-                                onEnableDetection = onEnableDetection,
-                                onOpenWebsite = onOpenWebsite,
-                                onRequestLogin = { showLogin = true },
-                                updateStatus = updateStatus,
-                                onCheckForUpdates = onCheckForUpdates,
-                                onOpenRelease = onOpenRelease,
-                                onRefreshProfile = { profileRefreshKey++ },
-                                onLogout = {
-                                    onLogout()
-                                    username = null
-                                    displayName = null
-                                    avatar = null
-                                    profile = null
-                                    navigateToDestination(0)
+                                isActivePage = pagerState.currentPage == pageIndex,
+                                onRefreshAccountProfile = { profileRefreshKey++ },
+                                settingsContent = { onBack ->
+                                    ProfileScreen(
+                                        store = store,
+                                        username = username,
+                                        displayName = displayName,
+                                        avatar = avatar,
+                                        profile = profile,
+                                        profileLoading = profileLoading,
+                                        pendingCount = pendingCount,
+                                        detectionEnabled = detectionEnabled,
+                                        listenerConnected = listenerConnected,
+                                        batteryOptimizationExempt = batteryOptimizationExempt,
+                                        onRequestBatteryOptimizationExemption = onRequestBatteryOptimizationExemption,
+                                        onReconnectListener = onReconnectListener,
+                                        accentKey = accentKey,
+                                        onAccentChange = onAccentChange,
+                                        themeModeKey = themeModeKey,
+                                        onThemeModeChange = onThemeModeChange,
+                                        floatingNavigationBarEnabled = floatingNavigationBarEnabled,
+                                        onFloatingNavigationBarChange = {
+                                            floatingNavigationBarEnabled = it
+                                            store.setFloatingNavigationBarEnabled(it)
+                                        },
+                                        dockStyleKey = dockStyleKey,
+                                        onDockStyleChange = {
+                                            dockStyleKey = it
+                                            store.setDockStyleKey(it)
+                                        },
+                                        floatingNavigationBarBlurRadiusDp = floatingNavigationBarBlurRadiusDp,
+                                        onFloatingNavigationBarBlurRadiusChange = {
+                                            floatingNavigationBarBlurRadiusDp = it
+                                        },
+                                        onFloatingNavigationBarBlurRadiusChangeFinished = {
+                                            store.setFloatingNavigationBarBlurRadiusDp(it)
+                                        },
+                                        floatingBarBottomPadding = floatingBarBottomPadding,
+                                        serverUrl = serverUrl,
+                                        onServerChange = { url ->
+                                            onServerChange(url)
+                                            username = null
+                                            displayName = null
+                                            avatar = null
+                                            profile = null
+                                            profileLoading = false
+                                            navigateToDestination(0)
+                                        },
+                                        onEnableDetection = onEnableDetection,
+                                        onOpenWebsite = onOpenWebsite,
+                                        onRequestLogin = { showLogin = true },
+                                        updateStatus = updateStatus,
+                                        onCheckForUpdates = onCheckForUpdates,
+                                        onOpenRelease = onOpenRelease,
+                                        onRefreshProfile = { profileRefreshKey++ },
+                                        onLogout = {
+                                            onLogout()
+                                            username = null
+                                            displayName = null
+                                            avatar = null
+                                            profile = null
+                                            navigateToDestination(0)
+                                        },
+                                        onBack = onBack
+                                    )
                                 }
                             )
                             else -> CommunityScreen(
                                 store = store,
+                                topInset = topInset,
                                 username = username,
                                 floatingBarBottomPadding = floatingBarBottomPadding,
                                 onRequestLogin = { showLogin = true },
