@@ -3,6 +3,7 @@ package app.resonance.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -37,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +71,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,6 +117,7 @@ import java.util.Locale
 @Composable
 fun FriendProfileView(
     profile: ResonanceApi.Profile?,
+    topInset: Dp = 0.dp,
     loading: Boolean,
     error: String?,
     currentUsername: String,
@@ -209,7 +213,10 @@ fun FriendProfileView(
         if (loading && profile == null) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 28.dp + floatingBarBottomPadding)
+                contentPadding = PaddingValues(
+                    top = topInset,
+                    bottom = 28.dp + floatingBarBottomPadding
+                )
             ) {
                 item {
                     FriendHeaderTopBarOnly(
@@ -233,7 +240,10 @@ fun FriendProfileView(
         if (profile == null) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 28.dp + floatingBarBottomPadding)
+                contentPadding = PaddingValues(
+                    top = topInset,
+                    bottom = 28.dp + floatingBarBottomPadding
+                )
             ) {
                 item {
                     FriendHeaderTopBarOnly(
@@ -267,13 +277,31 @@ fun FriendProfileView(
             return@Box
         }
 
+        val listState = rememberLazyListState()
+        val hasErrorRow = error != null || actionError != null || relationshipError != null ||
+            nowPlayingError != null
+        val tabsIndex = 1 + (if (hasErrorRow) 1 else 0) + (if (!isSelf) 1 else 0)
+        val tabsPinned by remember(listState, tabsIndex) {
+            derivedStateOf {
+                listState.firstVisibleItemIndex > tabsIndex ||
+                    (listState.firstVisibleItemIndex == tabsIndex &&
+                        listState.firstVisibleItemScrollOffset > 0)
+            }
+        }
+        val tabsTopInset by animateDpAsState(
+            targetValue = if (tabsPinned) topInset else 0.dp,
+            label = "profile-tabs-top-inset"
+        )
+
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 96.dp + floatingBarBottomPadding)
         ) {
             item(key = "friend-header") {
                 FriendDiscordHeader(
                     profile = profile,
+                    topInset = topInset,
                     bannerArtwork = obsessionArtwork,
                     bannerDescription = obsessionDescription,
                     headerTitle = headerTitle,
@@ -348,7 +376,7 @@ fun FriendProfileView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
-                        .padding(top = 8.dp)
+                        .padding(top = 8.dp + tabsTopInset)
                 )
             }
 
@@ -917,6 +945,7 @@ private val ProfileAvatarSize = 88.dp
 @Composable
 private fun FriendDiscordHeader(
     profile: ResonanceApi.Profile,
+    topInset: Dp,
     bannerArtwork: String?,
     bannerDescription: String?,
     headerTitle: String,
@@ -1027,6 +1056,7 @@ private fun FriendDiscordHeader(
 
             HeaderOverlayControls(
                 title = headerTitle,
+                topInset = topInset,
                 showBack = showBack,
                 onBack = onBack,
                 onRefresh = onRefresh,
@@ -1268,6 +1298,7 @@ private fun FollowButton(
 @Composable
 private fun HeaderOverlayControls(
     title: String,
+    topInset: Dp = 0.dp,
     showBack: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
@@ -1277,7 +1308,7 @@ private fun HeaderOverlayControls(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 16.dp, top = topInset + 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showBack) {

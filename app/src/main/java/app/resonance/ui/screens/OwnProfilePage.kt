@@ -1,6 +1,9 @@
 package app.resonance.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import app.resonance.data.ResonanceApi
 import app.resonance.data.SecureStore
@@ -32,6 +36,7 @@ import java.util.Locale
 @Composable
 fun OwnProfilePage(
     store: SecureStore,
+    topInset: Dp,
     username: String?,
     displayName: String?,
     avatar: String?,
@@ -45,7 +50,9 @@ fun OwnProfilePage(
     settingsContent: @Composable (onBack: (() -> Unit)?) -> Unit
 ) {
     if (username == null) {
-        settingsContent(null)
+        Box(Modifier.fillMaxSize().padding(top = topInset)) {
+            settingsContent(null)
+        }
         return
     }
 
@@ -83,7 +90,9 @@ fun OwnProfilePage(
     }
 
     if (showSettings) {
-        settingsContent { showSettings = false }
+        Box(Modifier.fillMaxSize().padding(top = topInset)) {
+            settingsContent { showSettings = false }
+        }
         return
     }
 
@@ -256,6 +265,7 @@ fun OwnProfilePage(
 
     FriendProfileView(
         profile = effectiveProfile,
+        topInset = topInset,
         loading = profileLoading || recapLoading,
         error = null,
         currentUsername = username,

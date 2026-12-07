@@ -17,9 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import app.resonance.data.AppUpdate
 import app.resonance.data.AppUpdateStatus
@@ -144,7 +141,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        hideStatusBar()
         refreshDetectionAccess()
         refreshBatteryOptimizationExempt()
         if (detectionAccessGranted && !MediaSessionListener.isConnected.value) {
@@ -153,29 +149,9 @@ class MainActivity : ComponentActivity() {
         checkForUpdates(manual = false)
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideStatusBar()
-    }
-
-    /**
-     * The app paints its own full-bleed chrome, so the system clock, battery and
-     * network cluster would only duplicate the visual language. Keep the bars
-     * transiently swipeable so a user can still pull down the notification shade.
-     */
-    private fun hideStatusBar() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
-            systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        hideStatusBar()
         refreshDetectionAccess()
         refreshBatteryOptimizationExempt()
         restoreCachedUpdate()

@@ -139,6 +139,7 @@ internal val CommunityPeriods = listOf(
 @Composable
 fun CommunityScreen(
     store: SecureStore,
+    topInset: Dp,
     username: String?,
     floatingBarBottomPadding: Dp,
     onRequestLogin: () -> Unit,
@@ -146,7 +147,9 @@ fun CommunityScreen(
 ) {
     if (username == null) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = topInset),
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
@@ -301,10 +304,22 @@ fun CommunityScreen(
                         )
                     }
                 }
-                results.feed.onSuccess { feed = it }
-                    .onFailure { error = it.message ?: "Couldn't load your friends' feed." }
                 results.friends.onSuccess { friends = it }
                     .onFailure { circleError = it.message ?: "Couldn't load your friends." }
+                // The server feed groups by friend and truncates, so a busy friend
+                // can crowd out everyone else. Read each mutual friend's privacy-
+                // visible listens directly, merge with the server's loves, then sort
+                // newest-first so "Latest activity" is genuinely the latest.
+                val mutualFriends = results.friends.getOrNull().orEmpty()
+                val serverFeed = results.feed.getOrNull().orEmpty()
+                val recentScrobbles = withContext(Dispatchers.IO) {
+                    fetchFriendScrobbles(api, token, mutualFriends)
+                }
+                feed = mergeFriendFeed(recentScrobbles, serverFeed)
+                if (feed.isEmpty() && results.feed.isFailure) {
+                    error = results.feed.exceptionOrNull()?.message
+                        ?: "Couldn't load your friends' feed."
+                }
             }
             CommunityPage.FOLLOWERS, CommunityPage.FRIENDS -> {
                 val kind = if (page == CommunityPage.FOLLOWERS) "followers" else "friends"
@@ -730,6 +745,7 @@ fun CommunityScreen(
     if (page == CommunityPage.PROFILE) {
         FriendProfileView(
             profile = profile,
+            topInset = topInset,
             loading = loading,
             error = error,
             currentUsername = username,
@@ -840,7 +856,9 @@ fun CommunityScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = topInset),
         contentPadding = PaddingValues(
             start = 20.dp,
             end = 20.dp,
@@ -1612,6 +1630,82 @@ private fun parseFeedItems(response: JSONObject): List<JSONObject> {
 
     return (0 until items.length()).mapNotNull(items::optJSONObject)
 }
+
+/** Reads each mutual friend's privacy-visible recent listens, newest-first per friend. */
+private suspend fun fetchFriendScrobbles(
+    api: ResonanceApi,
+    token: String,
+    friends: List<String>,
+    perFriend: Int = 20,
+    maxFriends: Int = 30
+): List<JSONObject> {
+    if (friends.isEmpty()) return emptyList()
+    val semaphore = Semaphore(4)
+    return coroutineScope {
+        friends.take(maxFriends).map { friend ->
+            async {
+                semaphore.withPermit {
+                    val page = try {
+                        api.recentListens(token, friend, perFriend)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    } ?: return@withPermit emptyList()
+                    val items = page.optJSONArray("items") ?: return@withPermit emptyList()
+                    (0 until items.length()).mapNotNull { index ->
+                        val row = items.optJSONObject(index) ?: return@mapNotNull null
+                        val artist = row.firstText("artist")
+                        val track = row.firstText("track", "title")
+                        if (artist.isBlank() || track.isBlank()) return@mapNotNull null
+                        JSONObject()
+                            .put("type", "scrobble")
+                            .put("user", friend)
+                            .put("artist", artist)
+                            .put("track", track)
+                            .apply {
+                                row.firstText("album").takeIf(String::isNotBlank)
+                                    ?.let { put("album", it) }
+                                row.firstText("listened_at").takeIf(String::isNotBlank)
+                                    ?.let { put("listened_at", it) }
+                                row.firstText("id").takeIf(String::isNotBlank)
+                                    ?.let { put("id", it) }
+                            }
+                    }
+                }
+            }
+        }.awaitAll().flatten()
+    }
+}
+
+/**
+ * Merges friend scrobbles with the server feed (which also carries loves), removes
+ * duplicates, and orders timestamped listens newest-first with loves last.
+ */
+private fun mergeFriendFeed(
+    scrobbles: List<JSONObject>,
+    serverFeed: List<JSONObject>
+): List<JSONObject> {
+    val seen = HashSet<String>()
+    val combined = ArrayList<JSONObject>(scrobbles.size + serverFeed.size)
+    for (item in scrobbles + serverFeed) {
+        val event = feedEvent(item)
+        val key = listOf(
+            feedUsername(item).lowercase(Locale.ROOT),
+            event.firstText("artist").lowercase(Locale.ROOT),
+            event.firstText("track", "title").lowercase(Locale.ROOT),
+            feedSortKey(item)
+        ).joinToString("|")
+        if (seen.add(key)) combined.add(item)
+    }
+    return combined.sortedWith(
+        compareByDescending<JSONObject> { feedSortKey(it).isNotEmpty() }
+            .thenByDescending { feedSortKey(it) }
+    )
+}
+
+private fun feedSortKey(item: JSONObject): String =
+    feedEvent(item).firstText("listened_at", "created_at", "timestamp")
 
 private fun JSONObject.firstText(vararg keys: String): String =
     keys.firstNotNullOfOrNull { key ->

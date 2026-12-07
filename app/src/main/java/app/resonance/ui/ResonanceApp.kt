@@ -635,6 +635,7 @@ fun ResonanceApp(
             }
         ) { innerPadding ->
             val layoutDirection = LocalLayoutDirection.current
+            val topInset = innerPadding.calculateTopPadding()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -648,9 +649,6 @@ fun ResonanceApp(
                     .background(MaterialTheme.colorScheme.background)
                     .padding(
                         start = innerPadding.calculateStartPadding(layoutDirection),
-                        // The status bar is immersive, so keep a deliberate
-                        // breathing strip clear of the camera and top edge.
-                        top = innerPadding.calculateTopPadding() + 16.dp,
                         end = innerPadding.calculateEndPadding(layoutDirection),
                         bottom = if (floatingNavigationBarEnabled) 0.dp else innerPadding.calculateBottomPadding()
                     ),
@@ -660,9 +658,19 @@ fun ResonanceApp(
                     modifier = Modifier.fillMaxSize(),
                     beyondViewportPageCount = 0
                 ) { pageIndex ->
+                    val pageId = Destinations[pageIndex].id
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            // Profile surfaces draw their own top inset so the banner
+                            // can sit behind the status bar while it stays visible.
+                            .then(
+                                if (pageId == ProfileDestinationId || pageId == CommunityDestinationId) {
+                                    Modifier
+                                } else {
+                                    Modifier.padding(top = topInset)
+                                }
+                            )
                             .graphicsLayer {
                                 val pageOffset = ((pagerState.currentPage - pageIndex) +
                                     pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
@@ -705,6 +713,7 @@ fun ResonanceApp(
                             )
                             ProfileDestinationId -> OwnProfilePage(
                                 store = store,
+                                topInset = topInset,
                                 username = username,
                                 displayName = displayName,
                                 avatar = avatar,
@@ -782,6 +791,7 @@ fun ResonanceApp(
                             )
                             else -> CommunityScreen(
                                 store = store,
+                                topInset = topInset,
                                 username = username,
                                 floatingBarBottomPadding = floatingBarBottomPadding,
                                 onRequestLogin = { showLogin = true },
