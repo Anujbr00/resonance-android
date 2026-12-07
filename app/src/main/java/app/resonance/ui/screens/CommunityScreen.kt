@@ -1,6 +1,7 @@
 package app.resonance.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -8,6 +9,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -64,6 +68,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -1013,18 +1021,11 @@ fun CommunityScreen(
                     }
                     if (friends.isNotEmpty()) {
                         item {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                contentPadding = PaddingValues(horizontal = 2.dp)
-                            ) {
-                                items(friends.take(16), key = { it }) { friend ->
-                                    FriendChip(
-                                        username = friend,
-                                        image = profileAvatarUrls[communityAvatarKey(friend)],
-                                        onClick = { openProfile(friend, isFriend = true) }
-                                    )
-                                }
-                            }
+                            FriendsMarquee(
+                                friends = friends,
+                                avatarUrls = profileAvatarUrls,
+                                onOpen = { openProfile(it, isFriend = true) }
+                            )
                         }
                     }
                     item {
@@ -1222,6 +1223,104 @@ private fun PersonRow(
         }
         if (showDivider) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        }
+    }
+}
+
+/**
+ * "Your circle" scrolls like a slow marquee so the row stays alive and every
+ * mutual friend eventually drifts through, even when the list is wider than
+ * the screen. Two identical copies make the wrap-around seamless.
+ */
+@Composable
+private fun FriendsMarquee(
+    friends: List<String>,
+    avatarUrls: Map<String, String>,
+    onOpen: (String) -> Unit
+) {
+    val visible = remember(friends) { friends.take(16) }
+    if (visible.isEmpty()) return
+    val spacing = 16.dp
+    val density = LocalDensity.current
+    val spacingPx = with(density) { spacing.roundToPx() }
+    var copyWidthPx by remember { mutableIntStateOf(0) }
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var touching by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    val loopWidthPx = copyWidthPx + spacingPx
+    val canScroll = viewportWidthPx > 0 && copyWidthPx > viewportWidthPx
+
+    LaunchedEffect(canScroll, touching, loopWidthPx) {
+        if (!canScroll || touching || loopWidthPx <= 0) return@LaunchedEffect
+        val speedPxPerSecond = with(density) { 26.dp.toPx() }
+        while (true) {
+            // Keep the position inside the first copy so the reset is invisible.
+            if (scrollState.value > loopWidthPx) {
+                scrollState.scrollTo(scrollState.value - loopWidthPx)
+            }
+            val remainder = scrollState.value % loopWidthPx
+            val distance = if (remainder == 0) loopWidthPx else loopWidthPx - remainder
+            val duration = ((distance / speedPxPerSecond) * 1000f)
+                .toInt()
+                .coerceAtLeast(1200)
+            scrollState.animateScrollBy(
+                value = distance.toFloat(),
+                animationSpec = tween(durationMillis = duration, easing = LinearEasing)
+            )
+            scrollState.scrollTo(0)
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { viewportWidthPx = it.width }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        touching = event.changes.any { it.pressed }
+                    }
+                }
+            }
+            .horizontalScroll(scrollState)
+    ) {
+        FriendsMarqueeCopy(
+            friends = visible,
+            avatarUrls = avatarUrls,
+            onOpen = onOpen,
+            onMeasured = { copyWidthPx = it }
+        )
+        Spacer(Modifier.width(spacing))
+        FriendsMarqueeCopy(
+            friends = visible,
+            avatarUrls = avatarUrls,
+            onOpen = onOpen
+        )
+    }
+}
+
+@Composable
+private fun FriendsMarqueeCopy(
+    friends: List<String>,
+    avatarUrls: Map<String, String>,
+    onOpen: (String) -> Unit,
+    onMeasured: ((Int) -> Unit)? = null
+) {
+    Row(
+        modifier = if (onMeasured != null) {
+            Modifier.onSizeChanged { onMeasured(it.width) }
+        } else {
+            Modifier
+        },
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        friends.forEach { friend ->
+            FriendChip(
+                username = friend,
+                image = avatarUrls[communityAvatarKey(friend)],
+                onClick = { onOpen(friend) }
+            )
         }
     }
 }
