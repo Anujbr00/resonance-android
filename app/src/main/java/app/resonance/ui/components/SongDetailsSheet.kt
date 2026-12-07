@@ -402,23 +402,10 @@ private fun StreamingServiceChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (installed) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = link.service.displayName.take(1),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                    color = if (installed) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            StreamingServiceIcon(
+                service = link.service,
+                modifier = Modifier.size(32.dp)
+            )
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = link.service.displayName,
