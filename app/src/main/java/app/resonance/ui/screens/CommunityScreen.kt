@@ -1,7 +1,6 @@
 package app.resonance.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -9,8 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +21,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -57,17 +55,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -1228,9 +1230,15 @@ private fun PersonRow(
 }
 
 /**
- * "Your circle" scrolls like a slow marquee so the row stays alive and every
- * mutual friend eventually drifts through, even when the list is wider than
- * the screen. Two identical copies make the wrap-around seamless.
+ * "Your circle" drifts like a slow marquee so the row stays alive and every
+ * mutual friend eventually moves through, even when the list is wider than the
+ * screen. Two identical copies make the wrap-around seamless.
+ *
+ * The row is translated with a graphics layer instead of being scrollable.
+ * A continuously animating [ScrollState] reports `isScrollInProgress` the whole
+ * time, which makes its scrollable capture every touch immediately and cancel
+ * the avatars' clicks. Translating the content keeps every chip tappable while
+ * it moves, and the motion pauses under a finger so taps are not chasing it.
  */
 @Composable
 private fun FriendsMarquee(
@@ -1243,37 +1251,33 @@ private fun FriendsMarquee(
     val spacing = 16.dp
     val density = LocalDensity.current
     val spacingPx = with(density) { spacing.roundToPx() }
+    val speedPxPerSecond = with(density) { 26.dp.toPx() }
     var copyWidthPx by remember { mutableIntStateOf(0) }
     var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var offsetPx by remember { mutableFloatStateOf(0f) }
     var touching by remember { mutableStateOf(false) }
-    val scrollState = rememberScrollState()
     val loopWidthPx = copyWidthPx + spacingPx
     val canScroll = viewportWidthPx > 0 && copyWidthPx > viewportWidthPx
 
     LaunchedEffect(canScroll, touching, loopWidthPx) {
         if (!canScroll || touching || loopWidthPx <= 0) return@LaunchedEffect
-        val speedPxPerSecond = with(density) { 26.dp.toPx() }
+        var lastFrame = 0L
         while (true) {
-            // Keep the position inside the first copy so the reset is invisible.
-            if (scrollState.value > loopWidthPx) {
-                scrollState.scrollTo(scrollState.value - loopWidthPx)
+            withFrameNanos { now ->
+                if (lastFrame != 0L) {
+                    val delta = (now - lastFrame) / 1_000_000_000f * speedPxPerSecond
+                    // The second copy is identical, so wrapping is invisible.
+                    offsetPx = (offsetPx + delta) % loopWidthPx
+                }
+                lastFrame = now
             }
-            val remainder = scrollState.value % loopWidthPx
-            val distance = if (remainder == 0) loopWidthPx else loopWidthPx - remainder
-            val duration = ((distance / speedPxPerSecond) * 1000f)
-                .toInt()
-                .coerceAtLeast(1200)
-            scrollState.animateScrollBy(
-                value = distance.toFloat(),
-                animationSpec = tween(durationMillis = duration, easing = LinearEasing)
-            )
-            scrollState.scrollTo(0)
         }
     }
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .clipToBounds()
             .onSizeChanged { viewportWidthPx = it.width }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -1283,20 +1287,33 @@ private fun FriendsMarquee(
                     }
                 }
             }
-            .horizontalScroll(scrollState)
+            .pointerInput(canScroll, loopWidthPx) {
+                if (!canScroll || loopWidthPx <= 0) return@pointerInput
+                detectHorizontalDragGestures { change, dragAmount ->
+                    change.consume()
+                    val next = (offsetPx - dragAmount) % loopWidthPx
+                    offsetPx = if (next < 0f) next + loopWidthPx else next
+                }
+            }
     ) {
-        FriendsMarqueeCopy(
-            friends = visible,
-            avatarUrls = avatarUrls,
-            onOpen = onOpen,
-            onMeasured = { copyWidthPx = it }
-        )
-        Spacer(Modifier.width(spacing))
-        FriendsMarqueeCopy(
-            friends = visible,
-            avatarUrls = avatarUrls,
-            onOpen = onOpen
-        )
+        Row(
+            modifier = Modifier
+                .wrapContentWidth(Alignment.Start, unbounded = true)
+                .graphicsLayer { translationX = -offsetPx }
+        ) {
+            FriendsMarqueeCopy(
+                friends = visible,
+                avatarUrls = avatarUrls,
+                onOpen = onOpen,
+                onMeasured = { copyWidthPx = it }
+            )
+            Spacer(Modifier.width(spacing))
+            FriendsMarqueeCopy(
+                friends = visible,
+                avatarUrls = avatarUrls,
+                onOpen = onOpen
+            )
+        }
     }
 }
 

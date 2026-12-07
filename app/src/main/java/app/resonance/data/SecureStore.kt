@@ -70,7 +70,7 @@ class SecureStore(context: Context) {
         ) {
             "solid"
         } else {
-            "liquid_glass"
+            "frosted"
         }
     }
 

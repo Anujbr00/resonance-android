@@ -7,6 +7,6 @@ enum class DockStyle(val key: String, val label: String, val subtitle: String) {
 
     companion object {
         fun fromKey(key: String?): DockStyle =
-            entries.firstOrNull { it.key == key } ?: LiquidGlass
+            entries.firstOrNull { it.key == key } ?: Frosted
     }
 }

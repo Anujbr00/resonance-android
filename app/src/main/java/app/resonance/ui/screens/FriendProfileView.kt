@@ -308,7 +308,6 @@ fun FriendProfileView(
                     headerTitle = headerTitle,
                     showBack = showBack,
                     isSelf = isSelf,
-                    isLive = hasNowPlaying,
                     following = following,
                     followingKnown = followingKnown,
                     actionLoading = actionLoading,
@@ -952,7 +951,6 @@ private fun FriendDiscordHeader(
     headerTitle: String,
     showBack: Boolean,
     isSelf: Boolean,
-    isLive: Boolean,
     following: Boolean,
     followingKnown: Boolean,
     actionLoading: Boolean,
@@ -970,7 +968,8 @@ private fun FriendDiscordHeader(
 ) {
     val bgColor = MaterialTheme.colorScheme.background
     val primaryColor = MaterialTheme.colorScheme.primary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val ringHighlight = MaterialTheme.colorScheme.onPrimaryContainer
+    val ringShade = MaterialTheme.colorScheme.primaryContainer
     val member = memberSince(profile.createdAt)?.removePrefix("Member since ")
     val displayName = profile.displayName?.takeIf { it.isNotBlank() } ?: profile.username
     val metaLine = buildList {
@@ -1084,10 +1083,16 @@ private fun FriendDiscordHeader(
                             .fillMaxSize()
                             .clip(CircleShape)
                             .background(
-                                Brush.linearGradient(
+                                // Stay inside the active accent family so the
+                                // ring never blends through the fixed amber
+                                // tertiary into a muddy yellow.
+                                Brush.sweepGradient(
                                     listOf(
-                                        tertiaryColor.copy(alpha = 0.8f),
-                                        primaryColor.copy(alpha = 0.75f)
+                                        primaryColor.copy(alpha = 0.95f),
+                                        ringHighlight.copy(alpha = 0.90f),
+                                        primaryColor.copy(alpha = 0.95f),
+                                        ringShade.copy(alpha = 0.90f),
+                                        primaryColor.copy(alpha = 0.95f)
                                     )
                                 )
                             )
@@ -1101,18 +1106,6 @@ private fun FriendDiscordHeader(
                             image = profile.avatar,
                             name = displayName,
                             size = ProfileAvatarSize - 9.dp
-                        )
-                    }
-                    if (isLive) {
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .align(Alignment.BottomEnd)
-                                .clip(CircleShape)
-                                .background(bgColor)
-                                .padding(2.5.dp)
-                                .clip(CircleShape)
-                                .background(primaryColor)
                         )
                     }
                 }
