@@ -86,8 +86,8 @@ object StreamingLinkBuilder {
             StreamingService.APPLE_MUSIC -> "https://music.apple.com/search?term=$encoded"
             StreamingService.TIDAL -> "https://tidal.com/search?q=$encoded"
             StreamingService.AMAZON_MUSIC -> "https://music.amazon.com/search/$encoded"
-            StreamingService.QOBUZ -> "https://www.qobuz.com/search?q=$encoded"
-            StreamingService.JIOSAAVN -> "https://www.jiosaavn.com/search/$encoded"
+            StreamingService.QOBUZ -> "https://www.qobuz.com/us-en/search?q=$encoded"
+            StreamingService.JIOSAAVN -> "https://www.jiosaavn.com/search?q=$encoded"
         }
     }
 

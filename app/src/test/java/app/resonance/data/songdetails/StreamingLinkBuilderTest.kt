@@ -30,6 +30,29 @@ class StreamingLinkBuilderTest {
     }
 
     @Test
+    fun everyServiceHasAReachableSearchFallback() {
+        val expectedPrefixes = mapOf(
+            StreamingService.SPOTIFY to "https://open.spotify.com/search/",
+            StreamingService.YOUTUBE_MUSIC to "https://music.youtube.com/search?q=",
+            StreamingService.APPLE_MUSIC to "https://music.apple.com/search?term=",
+            StreamingService.TIDAL to "https://tidal.com/search?q=",
+            StreamingService.AMAZON_MUSIC to "https://music.amazon.com/search/",
+            StreamingService.QOBUZ to "https://www.qobuz.com/us-en/search?q=",
+            StreamingService.JIOSAAVN to "https://www.jiosaavn.com/search?q="
+        )
+        expectedPrefixes.forEach { (service, prefix) ->
+            val url = StreamingLinkBuilder.searchFallbackUrl(
+                service = service,
+                artist = "Daft Punk",
+                track = "Veridis Quo"
+            )
+            assertNotNullUrl(url)
+            assertTrue("$service should start with $prefix", url!!.startsWith(prefix))
+            assertFalse(url.contains(" "))
+        }
+    }
+
+    @Test
     fun resolvesExactLinksWithFallbackForMissingServicesAndOrdersPreferredFirst() {
         val links = StreamingLinkBuilder.resolveLinks(
             exactLinks = mapOf(
