@@ -109,6 +109,7 @@ import app.resonance.ui.components.formatCount
 import app.resonance.ui.components.formatListenTime
 import app.resonance.ui.components.memberSince
 import app.resonance.ui.components.pressFeedback
+import app.resonance.ui.components.pressTint
 import app.resonance.ui.theme.LocalResonanceDarkTheme
 import org.json.JSONObject
 import java.util.Locale
@@ -1396,10 +1397,11 @@ private fun HeaderIconButton(
             .pressFeedback(interaction, pressedScale = 0.90f, hoverScale = 1.04f)
             .clip(CircleShape)
             .background(background)
+            .pressTint(interaction, Color.White, maxAlpha = 0.14f)
             .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick
@@ -1575,10 +1577,11 @@ private fun FriendMainTabBar(
                         .heightIn(min = 44.dp)
                         .pressFeedback(interaction, pressedScale = 0.97f, hoverScale = 1.015f)
                         .clip(RoundedCornerShape(8.dp))
+                        .pressTint(interaction, MaterialTheme.colorScheme.primary, maxAlpha = 0.10f)
                         .selectable(
                             selected = isSelected,
                             interactionSource = interaction,
-                            indication = LocalIndication.current,
+                            indication = null,
                             role = Role.Tab,
                             onClick = { onSelect(tab) }
                         )
@@ -1635,6 +1638,7 @@ private fun <T> SubOptionChipRow(
         items(options) { option ->
             val isSelected = option == selected
             val interaction = remember(option) { MutableInteractionSource() }
+            val pressColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
             Box(
                 modifier = Modifier
                     .height(44.dp)
@@ -1643,7 +1647,7 @@ private fun <T> SubOptionChipRow(
                     .selectable(
                         selected = isSelected,
                         interactionSource = interaction,
-                        indication = LocalIndication.current,
+                        indication = null,
                         role = Role.RadioButton,
                         onClick = { onSelect(option) }
                     ),
@@ -1656,6 +1660,11 @@ private fun <T> SubOptionChipRow(
                         .background(
                             if (isSelected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.surfaceContainer
+                        )
+                        .pressTint(
+                            interactionSource = interaction,
+                            color = pressColor,
+                            maxAlpha = if (isSelected) 0.12f else 0.08f
                         )
                         .then(
                             if (!isSelected) {
@@ -1714,10 +1723,15 @@ private fun CompactPeriodRow(
                         if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest
                         else Color.Transparent
                     )
+                    .pressTint(
+                        interactionSource = interaction,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxAlpha = 0.08f
+                    )
                     .selectable(
                         selected = isSelected,
                         interactionSource = interaction,
-                        indication = LocalIndication.current,
+                        indication = null,
                         role = Role.RadioButton,
                         onClick = { onSelect(key) }
                     ),
@@ -1775,9 +1789,14 @@ private fun CompareWithMeCard(
                     .pressFeedback(switchInteraction, pressedScale = 0.985f, hoverScale = 1.0f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(switchBackground)
+                    .pressTint(
+                        interactionSource = switchInteraction,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxAlpha = 0.06f
+                    )
                     .clickable(
                         interactionSource = switchInteraction,
-                        indication = LocalIndication.current,
+                        indication = null,
                         role = Role.Switch
                     ) { onCheckedChange(!checked) },
                 verticalAlignment = Alignment.CenterVertically,

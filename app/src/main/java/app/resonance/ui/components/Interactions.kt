@@ -2,12 +2,15 @@ package app.resonance.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 
 /**
@@ -35,5 +38,31 @@ fun Modifier.pressFeedback(
     return graphicsLayer {
         scaleX = scale
         scaleY = scale
+    }
+}
+
+/**
+ * Full-shape press highlight. Material's ripple grows as a circle from the
+ * touch point, which reads as a stray dot inside pills and circular buttons.
+ * This tints the control's own clipped shape instead, so the feedback always
+ * matches the button silhouette.
+ */
+@Composable
+fun Modifier.pressTint(
+    interactionSource: MutableInteractionSource,
+    color: Color,
+    maxAlpha: Float = 0.12f
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val alpha by animateFloatAsState(
+        targetValue = if (pressed) maxAlpha else 0f,
+        animationSpec = tween(durationMillis = 90),
+        label = "press-tint"
+    )
+    return drawWithContent {
+        if (alpha > 0f) {
+            drawRect(color = color.copy(alpha = color.alpha * alpha))
+        }
+        drawContent()
     }
 }
